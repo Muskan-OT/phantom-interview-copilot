@@ -404,6 +404,12 @@ export class AssistantView extends LitElement {
             opacity: 0;
         }
 
+        /* While a screenshot is being answered, "Select Area" waits (the Analyze button shows the animation). */
+        .region-btn.busy {
+            cursor: default;
+            opacity: 0.5;
+        }
+
         .analyze-canvas {
             position: absolute;
             inset: -1px;
@@ -787,6 +793,33 @@ export class AssistantView extends LitElement {
         }
     }
 
+    async handlePrimaryScreenAnswer() {
+        if (this.isAnalyzing || this._selectingRegion || !window.capturePrimaryScreenshot) return;
+        this.isAnalyzing = true;
+        this._responseCountWhenStarted = this.responses.length;
+        const imageBase64 = await window.capturePrimaryScreenshot();
+        if (!imageBase64) {
+            this.isAnalyzing = false;
+            return;
+        }
+        window.sendScreenshotForAnalysis(imageBase64);
+    }
+
+    async handleRegionAnswer() {
+        if (this.isAnalyzing || this._selectingRegion || !window.captureRegionScreenshot) return;
+        this._selectingRegion = true;
+        try {
+            const imageBase64 = await window.captureRegionScreenshot();
+            // Cancelled selections never start "analyzing", so the button can't get stuck.
+            if (!imageBase64) return;
+            this.isAnalyzing = true;
+            this._responseCountWhenStarted = this.responses.length;
+            window.sendScreenshotForAnalysis(imageBase64);
+        } finally {
+            this._selectingRegion = false;
+        }
+    }
+
     _startWaveformAnimation() {
         const canvas = this.shadowRoot.querySelector('.analyze-canvas');
         if (!canvas) return;
@@ -1054,6 +1087,20 @@ export class AssistantView extends LitElement {
                         <polyline points="16 18 22 12 16 6"/>
                         <polyline points="8 6 2 12 8 18"/>
                     </svg>
+                </button>
+
+                <button
+                    class="analyze-btn region-btn ${this.isAnalyzing ? 'busy' : ''}"
+                    @click=${this.handleRegionAnswer}
+                    title="Drag to select just the question on screen"
+                >
+                    <span class="analyze-btn-content">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M6 2v14a2 2 0 0 0 2 2h14" />
+                            <path d="M18 22V8a2 2 0 0 0-2-2H2" />
+                        </svg>
+                        Select Area
+                    </span>
                 </button>
 
                 <button class="analyze-btn ${this.isAnalyzing ? 'analyzing' : ''}" @click=${this.handleScreenAnswer}>

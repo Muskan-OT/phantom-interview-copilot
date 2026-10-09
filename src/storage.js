@@ -33,6 +33,7 @@ const DEFAULT_PREFERENCES = {
     whisperModel: 'Xenova/whisper-small',
     contextIntake: {},
     answerLength: 'full',
+    mobileMirrorEnabled: false,
 };
 
 const DEFAULT_KEYBINDS = null; // null means use system defaults

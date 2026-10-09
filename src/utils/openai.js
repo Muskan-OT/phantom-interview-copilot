@@ -11,6 +11,7 @@ const { spawn } = require('child_process');
 const { saveDebugAudio } = require('../audioUtils');
 const { getApiKey, getClaudeApiKey, getDeepgramApiKey, getPreferences, updatePreference, saveSession, getSession } = require('../storage');
 const { streamClaudeScreenAnswer, describeClaudeError, CLAUDE_MODEL } = require('./claude');
+const { handleRendererEvent: handleMirrorEvent } = require('./mobileMirror');
 
 // "Mini" OpenAI model, as requested. Speech-to-text is handled by Deepgram (see below);
 // answers are written by a capable mini chat model so they are complete, correct, and competitive.
@@ -62,6 +63,7 @@ let transcriptionNonRetryable = null;
 const RECONNECT_DELAY = 2000;
 
 function sendToRenderer(channel, data) {
+    handleMirrorEvent(channel, data);
     const windows = BrowserWindow.getAllWindows();
     if (windows.length > 0) {
         windows[0].webContents.send(channel, data);

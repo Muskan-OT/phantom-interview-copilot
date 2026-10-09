@@ -3,6 +3,8 @@ const path = require('node:path');
 const storage = require('../storage');
 
 let mouseEventsIgnored = false;
+// Bounds to return to when un-maximizing; null while not maximized.
+let restoreBounds = null;
 
 // Snap presets (width × height). User can cycle between them or resize freely.
 const SNAP_COMPACT  = { width: 300,  height: 680 };
@@ -26,13 +28,16 @@ function scheduleSaveBounds(win) {
 function getInitialBounds() {
     // Restore last position/size if saved
     const saved = storage.getWindowBounds();
-    const { width: sw, height: sh } = screen.getPrimaryDisplay().workAreaSize;
+    const { width: sw } = screen.getPrimaryDisplay().workAreaSize;
 
     if (saved && saved.width >= MIN_WINDOW_SIZE.width && saved.height >= MIN_WINDOW_SIZE.height) {
-        // Clamp back onto screen in case display changed
-        const x = Math.max(0, Math.min(saved.x, sw - saved.width));
-        const y = Math.max(0, Math.min(saved.y, sh - saved.height));
-        return { x, y, width: saved.width, height: saved.height };
+        // Restore onto whichever display it was on (clamped in case that display changed or was unplugged)
+        const area = screen.getDisplayMatching(saved).workArea;
+        const width = Math.min(saved.width, area.width);
+        const height = Math.min(saved.height, area.height);
+        const x = Math.max(area.x, Math.min(saved.x, area.x + area.width - width));
+        const y = Math.max(area.y, Math.min(saved.y, area.y + area.height - height));
+        return { x, y, width, height };
     }
 
     // First launch: compact panel docked to top-right with a small margin
@@ -43,6 +48,21 @@ function getInitialBounds() {
         width: SNAP_COMPACT.width,
         height: SNAP_COMPACT.height,
     };
+}
+
+// Shows the window on the Space the user is currently on (restoring it if minimized). It then stays on
+// that Space — pinning to all Spaces for a moment is what moves it, and unpinning keeps it there.
+function showOnCurrentSpace(win) {
+    if (win.isMinimized()) win.restore();
+    if (process.platform === 'darwin') {
+        win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+        win.showInactive();
+        setTimeout(() => {
+            if (!win.isDestroyed()) win.setVisibleOnAllWorkspaces(false, { visibleOnFullScreen: true, skipTransformProcessType: true });
+        }, 150);
+    } else {
+        win.showInactive();
+    }
 }
 
 function createWindow(sendToRenderer, geminiSessionRef) {
@@ -86,7 +106,9 @@ function createWindow(sendToRenderer, geminiSessionRef) {
     );
 
     mainWindow.setContentProtection(true);
-    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    // Stay on the Space it was placed on (don't follow the user between desktops), but still be
+    // allowed on top of full-screen apps.
+    mainWindow.setVisibleOnAllWorkspaces(false, { visibleOnFullScreen: true, skipTransformProcessType: true });
 
     // Hide from Windows taskbar
     if (process.platform === 'win32') {
@@ -94,15 +116,6 @@ function createWindow(sendToRenderer, geminiSessionRef) {
             mainWindow.setSkipTaskbar(true);
         } catch (error) {
             console.warn('Could not hide from taskbar:', error.message);
-        }
-    }
-
-    // Hide from Mission Control on macOS
-    if (process.platform === 'darwin') {
-        try {
-            mainWindow.setHiddenInMissionControl(true);
-        } catch (error) {
-            console.warn('Could not hide from Mission Control:', error.message);
         }
     }
 
@@ -150,6 +163,7 @@ function getDefaultKeybinds() {
         emergencyErase: isMac ? 'Cmd+Shift+E' : 'Ctrl+Shift+E',
         analyzeScreen: 'Plus',
         answerNow: isMac ? 'Cmd+1' : 'Ctrl+1',
+        analyzePrimaryScreen: isMac ? 'Cmd+2' : 'Ctrl+2',
     };
 }
 
@@ -208,10 +222,10 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
 
     // Register toggle visibility shortcut
     registerShortcut(keybinds.toggleVisibility, () => {
-        if (mainWindow.isVisible()) {
+        if (mainWindow.isVisible() && !mainWindow.isMinimized()) {
             mainWindow.hide();
         } else {
-            mainWindow.showInactive();
+            showOnCurrentSpace(mainWindow);
         }
     }, 'toggleVisibility');
 
@@ -295,6 +309,15 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
         require('./openai').answerNow().catch(error => console.error('Error answering now:', error));
     }, 'answerNow');
 
+    // Analyze main display: grab the primary display (the Mac's first screen) and answer from it.
+    registerShortcut(keybinds.analyzePrimaryScreen, () => {
+        if (mainWindow.isDestroyed()) return;
+        console.log('Analyze main display shortcut triggered');
+        mainWindow.webContents.executeJavaScript(`phantom.handleShortcut('analyze-primary-screen');`).catch(error => {
+            console.error('Error handling analyze main display shortcut:', error);
+        });
+    }, 'analyzePrimaryScreen');
+
     // Register analyze screen shortcut (global: fires even when another app has focus)
     if (keybinds.analyzeScreen) {
         const analyzeScreen = () => {
@@ -332,6 +355,21 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
         }
     });
 
+    // Maximize toggle: fill the work area of the display the window is on, or restore the previous bounds.
+    // (Native maximize is unreliable for transparent frameless windows on macOS, so do it manually.)
+    ipcMain.handle('window-toggle-maximize', () => {
+        if (mainWindow.isDestroyed()) return { maximized: false };
+        if (restoreBounds) {
+            mainWindow.setBounds(restoreBounds, true);
+            restoreBounds = null;
+        } else {
+            restoreBounds = mainWindow.getBounds();
+            mainWindow.setBounds(screen.getDisplayMatching(restoreBounds).workArea, true);
+        }
+        scheduleSaveBounds(mainWindow);
+        return { maximized: !!restoreBounds };
+    });
+
     ipcMain.handle('window-minimize', () => {
         if (!mainWindow.isDestroyed()) {
             mainWindow.minimize();
@@ -350,10 +388,10 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
                 return { success: false, error: 'Window has been destroyed' };
             }
 
-            if (mainWindow.isVisible()) {
+            if (mainWindow.isVisible() && !mainWindow.isMinimized()) {
                 mainWindow.hide();
             } else {
-                mainWindow.showInactive();
+                showOnCurrentSpace(mainWindow);
             }
             return { success: true };
         } catch (error) {
@@ -365,14 +403,15 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
     // Snap to a preset size while keeping the window anchored to the right edge.
     ipcMain.handle('snap-window-size', async (event, preset) => {
         if (mainWindow.isDestroyed()) return { success: false };
-        const { width: sw } = screen.getPrimaryDisplay().workAreaSize;
+        const area = screen.getDisplayMatching(mainWindow.getBounds()).workArea;
         const sizes = { compact: SNAP_COMPACT, medium: SNAP_MEDIUM, expanded: SNAP_EXPANDED };
         const size = sizes[preset] || SNAP_MEDIUM;
         const [currentX, currentY] = mainWindow.getPosition();
         const [currentW] = mainWindow.getSize();
-        // Keep right edge in place so the window doesn't jump left
+        // Keep right edge in place so the window doesn't jump left, and stay on the current display
         const newX = currentX + currentW - size.width;
-        const clampedX = Math.max(0, Math.min(newX, sw - size.width));
+        const clampedX = Math.max(area.x, Math.min(newX, area.x + area.width - size.width));
+        restoreBounds = null;
         mainWindow.setBounds({ x: clampedX, y: currentY, width: size.width, height: size.height }, true);
         scheduleSaveBounds(mainWindow);
         return { success: true, preset };
@@ -387,6 +426,16 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
     });
 
     // Still-frame screen grab for when the renderer has no live capture stream yet.
+    // "Select Area": drag a rectangle on screen, get back just that area as a jpeg.
+    ipcMain.handle('capture-screen-region', async () => {
+        try {
+            return await require('./regionSelect').captureRegion();
+        } catch (error) {
+            console.error('Error capturing screen region:', error);
+            return { success: false, error: error.message };
+        }
+    });
+
     ipcMain.handle('capture-screen-still', async () => {
         try {
             const { desktopCapturer } = require('electron');

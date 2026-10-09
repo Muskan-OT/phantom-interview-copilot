@@ -6,6 +6,7 @@ const { app, BrowserWindow, shell, ipcMain } = require('electron');
 const { createWindow, updateGlobalShortcuts } = require('./utils/window');
 const { setupGeminiIpcHandlers, stopMacOSAudioCapture, sendToRenderer } = require('./utils/openai');
 const { closeCodingOverlay } = require('./utils/codingOverlay');
+const mobileMirror = require('./utils/mobileMirror');
 const storage = require('./storage');
 
 const geminiSessionRef = { current: null };
@@ -36,6 +37,10 @@ app.whenReady().then(async () => {
     setupGeminiIpcHandlers(geminiSessionRef);
     setupStorageIpcHandlers();
     setupGeneralIpcHandlers();
+
+    if (storage.getPreferences().mobileMirrorEnabled) {
+        mobileMirror.startMobileMirror().catch(error => console.error('Error starting mobile mirror:', error));
+    }
 });
 
 app.on('window-all-closed', () => {
@@ -47,6 +52,7 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
     stopMacOSAudioCapture();
+    mobileMirror.stopMobileMirror();
 });
 
 app.on('activate', () => {
@@ -334,6 +340,20 @@ function setupGeneralIpcHandlers() {
             // Also save to storage
             storage.setKeybinds(newKeybinds);
             updateGlobalShortcuts(newKeybinds, mainWindow, sendToRenderer, geminiSessionRef);
+        }
+    });
+
+    // Mobile mirror: stream answers to a phone browser on the local network
+    ipcMain.handle('mobile-mirror:get-info', async () => mobileMirror.getInfo());
+
+    ipcMain.handle('mobile-mirror:set-enabled', async (event, enabled) => {
+        try {
+            const on = enabled === true;
+            storage.updatePreference('mobileMirrorEnabled', on);
+            return { success: true, data: on ? await mobileMirror.startMobileMirror() : await mobileMirror.stopMobileMirror() };
+        } catch (error) {
+            console.error('Error toggling mobile mirror:', error);
+            return { success: false, error: error.message };
         }
     });
 

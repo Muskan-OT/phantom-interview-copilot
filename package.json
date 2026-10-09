@@ -31,6 +31,7 @@
         "mammoth": "^1.12.3",
         "ollama": "^0.6.3",
         "pdf-parse": "^2.4.5",
+        "qrcode": "^1.5.4",
         "ws": "^8.19.0"
     },
     "devDependencies": {

@@ -307,6 +307,7 @@ export class CustomizeView extends LitElement {
             scrollDown: isMac ? 'Cmd+Shift+Down' : 'Ctrl+Shift+Down',
             analyzeScreen: 'Plus',
             answerNow: isMac ? 'Cmd+1' : 'Ctrl+1',
+            analyzePrimaryScreen: isMac ? 'Cmd+2' : 'Ctrl+2',
         };
     }
 
@@ -314,6 +315,7 @@ export class CustomizeView extends LitElement {
         return [
             { key: 'answerNow', name: 'Answer Now', description: 'Answer immediately with what has been heard so far, without waiting for silence (works from any app)' },
             { key: 'analyzeScreen', name: 'Analyze Screen', description: 'Capture the screen and generate an answer (works from any app)' },
+            { key: 'analyzePrimaryScreen', name: 'Analyze Main Display', description: "Capture the Mac's main display and generate an answer (works from any app)" },
             { key: 'moveUp', name: 'Move Window Up', description: 'Move the app window up' },
             { key: 'moveDown', name: 'Move Window Down', description: 'Move the app window down' },
             { key: 'moveLeft', name: 'Move Window Left', description: 'Move the app window left' },

@@ -717,8 +717,28 @@ async function captureManualScreenshot(imageQuality = null) {
     );
 }
 
+// Still frame of the primary display (the Mac's first screen), regardless of which screen is being shared.
+// Returns the jpeg (base64), or null if the capture failed.
+async function capturePrimaryScreenshot() {
+    const still = await ipcRenderer.invoke('capture-screen-still');
+    if (still.success) return still.data;
+    phantom.addNewResponse(`Error: could not capture the main display (${still.error})`);
+    return null;
+}
+
+// "Select Area": the user drags a rectangle; returns the cropped jpeg (base64), or null if cancelled/failed.
+async function captureRegionScreenshot() {
+    const result = await ipcRenderer.invoke('capture-screen-region');
+    if (result.success) return result.data;
+    if (!result.cancelled) phantom.addNewResponse(`Error: could not capture the selected area (${result.error})`);
+    return null;
+}
+
 // Expose functions to global scope for external access
 window.captureManualScreenshot = captureManualScreenshot;
+window.captureRegionScreenshot = captureRegionScreenshot;
+window.capturePrimaryScreenshot = capturePrimaryScreenshot;
+window.sendScreenshotForAnalysis = sendScreenshotForAnalysis;
 
 function stopCapture() {
     if (screenshotInterval) {
@@ -840,12 +860,15 @@ function handleShortcut(shortcutKey) {
         }
     } else if (shortcutKey === 'analyze-screen') {
         analyzeScreenFromShortcut();
+    } else if (shortcutKey === 'analyze-primary-screen') {
+        analyzeScreenFromShortcut({ primaryDisplay: true });
     }
 }
 
-// Global "Analyze Screen" hotkey: works from any view, starting a session first if needed.
+// Global "Analyze Screen" hotkeys: work from any view, starting a session first if needed.
+// `primaryDisplay` captures the Mac's main display instead of the shared screen.
 let shortcutAnalysisPending = false;
-async function analyzeScreenFromShortcut() {
+async function analyzeScreenFromShortcut({ primaryDisplay = false } = {}) {
     if (shortcutAnalysisPending) return;
     shortcutAnalysisPending = true;
     try {
@@ -866,7 +889,14 @@ async function analyzeScreenFromShortcut() {
         const assistantView = app.shadowRoot && app.shadowRoot.querySelector('assistant-view');
         if (assistantView && assistantView.handleScreenAnswer) {
             await assistantView.updateComplete;
-            assistantView.handleScreenAnswer();
+            if (primaryDisplay) {
+                await assistantView.handlePrimaryScreenAnswer();
+            } else {
+                assistantView.handleScreenAnswer();
+            }
+        } else if (primaryDisplay) {
+            const imageBase64 = await capturePrimaryScreenshot();
+            if (imageBase64) await sendScreenshotForAnalysis(imageBase64);
         } else {
             captureManualScreenshot();
         }
