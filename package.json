@@ -22,7 +22,7 @@
         "name": "Muneeb Anwar",
         "email": "ikonicdeveloper@gmail.com"
     },
-    "license": "GPL-3.0",
+    "license": "UNLICENSED",
     "dependencies": {
         "@anthropic-ai/sdk": "^0.125.0",
         "@google/genai": "^1.2.0",
