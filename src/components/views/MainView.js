@@ -608,6 +608,7 @@ export class MainView extends LitElement {
         _groqKey: { state: true },
         _openaiKey: { state: true },
         _claudeKey: { state: true },
+        _deepgramKey: { state: true },
         _screenProvider: { state: true },
         _tokenError: { state: true },
         _keyError: { state: true },
@@ -633,7 +634,8 @@ export class MainView extends LitElement {
         this._groqKey = '';
         this._openaiKey = '';
         this._claudeKey = '';
-        this._screenProvider = 'openai';
+        this._deepgramKey = '';
+        this._screenProvider = 'claude';
         this._tokenError = false;
         this._keyError = false;
         this._showLocalHelp = false;
@@ -670,7 +672,8 @@ export class MainView extends LitElement {
             this._groqKey = await phantom.storage.getGroqApiKey().catch(() => '') || '';
             this._openaiKey = creds.openaiKey || '';
             this._claudeKey = await phantom.storage.getClaudeApiKey().catch(() => '') || '';
-            this._screenProvider = prefs.screenProvider === 'claude' ? 'claude' : 'openai';
+            this._deepgramKey = await phantom.storage.getDeepgramApiKey().catch(() => '') || '';
+            this._screenProvider = prefs.screenProvider === 'openai' ? 'openai' : 'claude';
 
             // Load local AI settings
             this._ollamaHost = prefs.ollamaHost || 'http://127.0.0.1:11434';
@@ -864,6 +867,12 @@ export class MainView extends LitElement {
         this.requestUpdate();
     }
 
+    async _saveDeepgramKey(val) {
+        this._deepgramKey = val;
+        await phantom.storage.setDeepgramApiKey(val);
+        this.requestUpdate();
+    }
+
     async _saveClaudeKey(val) {
         this._claudeKey = val;
         this._keyError = false;
@@ -983,10 +992,23 @@ export class MainView extends LitElement {
             ${this._renderProfileSelector()}
 
             <div class="form-group">
+                <label class="form-label">Deepgram API Key</label>
+                <input
+                    type="password"
+                    placeholder="Needed for live listening"
+                    .value=${this._deepgramKey}
+                    @input=${e => this._saveDeepgramKey(e.target.value)}
+                />
+                <div class="form-hint">
+                    <span class="link" @click=${() => this.onExternalLink('https://console.deepgram.com/')}>Get Deepgram key</span>
+                </div>
+            </div>
+
+            <div class="form-group">
                 <label class="form-label">OpenAI API Key</label>
                 <input
                     type="password"
-                    placeholder="Needed for live listening (sk-...)"
+                    placeholder="Writes the answers (sk-...)"
                     .value=${this._geminiKey}
                     @input=${e => this._saveGeminiKey(e.target.value)}
                     class=${this._keyError ? 'error' : ''}
@@ -1013,12 +1035,12 @@ export class MainView extends LitElement {
             <div class="form-group">
                 <label class="form-label">Screen Analyzer</label>
                 <select @change=${e => this._saveScreenProvider(e.target.value)}>
-                    <option value="openai" ?selected=${this._screenProvider === 'openai'}>OpenAI (gpt-4.1-mini)</option>
-                    <option value="claude" ?selected=${this._screenProvider === 'claude'}>Claude (Opus 5)</option>
+                    <option value="claude" ?selected=${this._screenProvider === 'claude'}>Claude Opus 5.5 (recommended)</option>
+                    <option value="openai" ?selected=${this._screenProvider === 'openai'}>OpenAI GPT-5.5</option>
                 </select>
                 <div class="form-hint">
-                    ${this._screenProvider === 'claude' && !this._claudeKey.trim()
-                        ? 'Add a Claude key above to use Claude.'
+                    ${this._screenProvider === 'claude' && !this._claudeKey.trim() && this._geminiKey.trim()
+                        ? 'No Claude key - OpenAI GPT-5.5 will be used for the screen.'
                         : this._screenProvider === 'openai' && !this._geminiKey.trim() && this._claudeKey.trim()
                           ? 'No OpenAI key - Claude will be used for the screen.'
                           : 'Used for Analyze Screen and the + hotkey.'}

@@ -5,7 +5,7 @@
 // answer request fails and Claude is used as an automatic fallback.
 const { Anthropic } = require('@anthropic-ai/sdk');
 
-const CLAUDE_MODEL = 'claude-opus-5';
+const CLAUDE_MODEL = 'claude-opus-5-5';
 
 // Streams an answer for a screenshot, or for a plain text/voice question when used as the
 // OpenAI fallback (imageBase64 omitted). `onText(fullTextSoFar, isFirst)` fires on every text
@@ -27,10 +27,16 @@ async function streamClaudeScreenAnswer({ apiKey, systemPrompt, history, prompt,
     const stream = client.beta.messages.stream({
         model: CLAUDE_MODEL,
         max_tokens: 64000,
+        // Thinking is always on (adaptive) for this model; effort sets how hard it thinks. Screenshots are
+        // exact-answer problems (code output, MCQ, coding) where correctness beats latency; spoken/typed
+        // questions only land here as the OpenAI fallback, where speed matters more.
+        output_config: { effort: imageBase64 ? 'xhigh' : 'low' },
         // If Claude's safety classifiers decline, re-run on Anthropic's recommended fallback model.
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
-        system: `${systemPrompt}\n\nLatency-sensitive; begin your visible answer immediately.`,
+        // Screenshots should think as long as needed (effort above), so only push for an immediate
+        // answer on spoken/typed questions.
+        system: imageBase64 ? systemPrompt : `${systemPrompt}\n\nLatency-sensitive; begin your visible answer immediately.`,
         messages: [...priorTurns.map(m => ({ role: m.role, content: m.content })), { role: 'user', content: userContent }],
     });
 

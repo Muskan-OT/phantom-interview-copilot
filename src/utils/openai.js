@@ -2,22 +2,22 @@
 //
 // Keeps the exact same public exports and IPC channel names as gemini.js so the
 // renderer/preload/window code does not need to change. Uses:
-//   - OpenAI Realtime API (gpt-4o-mini-realtime-preview) over WebSocket for
-//     live audio -> transcription -> streamed text answer.
-//   - Chat Completions vision (gpt-4o-mini) for screenshot analysis.
+//   - Deepgram streaming (Nova-3) over WebSocket for live speech-to-text.
+//   - OpenAI Chat Completions (gpt-4.1-mini) for streamed answers and screenshot analysis,
+//     falling back to Claude when OpenAI is unavailable.
 const WebSocket = require('ws');
 const { BrowserWindow, ipcMain } = require('electron');
 const { spawn } = require('child_process');
 const { saveDebugAudio } = require('../audioUtils');
-const { getApiKey, getClaudeApiKey, getPreferences, updatePreference, saveSession, getSession } = require('../storage');
+const { getApiKey, getClaudeApiKey, getDeepgramApiKey, getPreferences, updatePreference, saveSession, getSession } = require('../storage');
 const { streamClaudeScreenAnswer, describeClaudeError, CLAUDE_MODEL } = require('./claude');
 
-// "Mini" OpenAI models, as requested.
-// Realtime is used ONLY for live speech-to-text. The actual answers are written
-// by a capable mini chat model so they are complete, correct, and competitive.
-const REALTIME_MODEL = 'gpt-realtime-mini'; // GA realtime mini model (transcription only)
-const TRANSCRIBE_MODEL = 'gpt-4o-mini-transcribe';
-const ANSWER_MODEL = 'gpt-4.1-mini'; // smart mini model for answers + vision
+// "Mini" OpenAI model, as requested. Speech-to-text is handled by Deepgram (see below);
+// answers are written by a capable mini chat model so they are complete, correct, and competitive.
+const ANSWER_MODEL = 'gpt-4.1-mini'; // smart mini model for spoken/typed answers (latency-sensitive)
+// Screenshots are exact-answer problems (code output, MCQ, coding) where correctness beats latency,
+// so the OpenAI path for them uses the flagship reasoning model.
+const SCREEN_MODEL = 'gpt-5.5';
 
 // Conversation tracking variables
 let currentSessionId = null;
@@ -36,7 +36,9 @@ let chatHistory = [];
 // before we answer, instead of replying to every half-sentence.
 let pendingQuestion = '';
 let pendingTimer = null;
-const QUESTION_DEBOUNCE_MS = 1100;
+// Server VAD already waits for silence, so this only needs to catch a quick follow-up fragment.
+// A transcript that clearly reads as a finished question skips the wait entirely.
+const QUESTION_DEBOUNCE_MS = 500;
 let isAnswering = false;
 
 // Feature 5: Answer length control
@@ -45,10 +47,6 @@ let currentAnswerLength = 'full'; // 'quick' | 'full' | 'verbose'
 // Audio gate: always on by default so the session starts listening immediately.
 let listeningEnabled = true;
 
-// Feature 4: Whisper fallback audio buffering
-let speechAudioBuffer = [];
-let speechActive = false;
-let whisperFallbackTimer = null;
 
 // Audio capture variables
 let systemAudioProc = null;
@@ -58,9 +56,9 @@ let isUserClosing = false;
 let sessionParams = null;
 let reconnectAttempts = 0;
 const MAX_RECONNECT_ATTEMPTS = 3;
-// Set when the realtime session reports an error that no amount of reconnecting will fix
+// Set when the transcription session reports an error that no amount of reconnecting will fix
 // (e.g. no billing credits), so we stop wasting reconnect attempts on it.
-let realtimeNonRetryable = null;
+let transcriptionNonRetryable = null;
 const RECONNECT_DELAY = 2000;
 
 function sendToRenderer(channel, data) {
@@ -165,7 +163,7 @@ function buildAnswerSystemPrompt(profile, customPrompt) {
     const lengthMode = currentAnswerLength || 'full';
     const lengthInstructions = {
         quick: 'ANSWER LENGTH MODE: quick — short everywhere, even conceptual questions: a few sentences or bullets that hit only the core point. MCQ/cognitive and coding questions are unaffected — they always follow their own rules below.',
-        full: 'ANSWER LENGTH MODE: full (DEFAULT) — for a conceptual, technical, or "explain X" question, this means genuinely thorough: several full paragraphs that actually teach the topic — the mechanism end-to-end, each key component or step named specifically, why it exists/what problem it solves, and the trade-offs or variants that matter. A 5-6 line answer to something like "explain RAG" is not acceptable at this length — that topic alone easily fills 3-4 paragraphs. MCQ/cognitive and coding questions are unaffected — they always follow their own rules below regardless of this mode.',
+        full: 'ANSWER LENGTH MODE: full (DEFAULT) — for a conceptual, technical, or "explain X" question, this means genuinely thorough: several full paragraphs that actually teach the topic — the mechanism end-to-end, each key component or step named specifically, why it exists/what problem it solves, and the trade-offs or variants that matter. A 5-6 line answer to something like "explain RAG" is not acceptable at this length — that topic alone easily fills the content of 3-4 paragraphs (laid out as more, shorter script paragraphs — see READING SCRIPT below; the shorter paragraphs never mean less content). MCQ/cognitive and coding questions are unaffected — they always follow their own rules below regardless of this mode.',
         verbose: 'ANSWER LENGTH MODE: verbose — even more than full: add concrete examples, comparisons to alternatives, and edge cases/pitfalls. MCQ/cognitive and coding questions are unaffected.',
     }[lengthMode] ||
         'ANSWER LENGTH MODE: full (DEFAULT) — for a conceptual, technical, or "explain X" question, this means genuinely thorough: several full paragraphs that actually teach the topic. MCQ/cognitive and coding questions always follow their own rules below regardless of this mode.';
@@ -187,11 +185,11 @@ GROUNDING (only matters when the context below is non-empty):
 
 CORE RULES:
 ${lengthInstructions}
-- Match depth to question type, don't apply one length to everything: MCQ/cognitive questions get only the answer (see below); coding questions get approach + code + complexity, nothing more (see below); every conceptual, technical, or "explain X" question gets real depth per the ANSWER LENGTH MODE above — that is the normal case, not the exception. Depth means real content (mechanisms, named components, reasons, trade-offs), never padding, filler, or repeating the same point in different words.
+- Match depth to question type, don't apply one length to everything: MCQ/cognitive questions get the answer plus a short explanation (see below); coding questions get approach + code + explanation + complexity (see below); every conceptual, technical, or "explain X" question gets real depth per the ANSWER LENGTH MODE above — that is the normal case, not the exception. Depth means real content (mechanisms, named components, reasons, trade-offs), never padding, filler, or repeating the same point in different words.
 - Answer only what was asked. A conceptual, technical, or behavioral question gets a direct answer in words — NO code. Only write code when the question explicitly asks for it (write / implement / code / solve / fix this code) or the screen shows a coding problem to solve.
 - Behavioral/HR questions: a natural first-person answer the candidate can say out loud, specific and confident, using the context below (STAR when it fits).
 - If a screenshot is provided: answer exactly what is on screen. A fresh coding problem (no code written yet) gets a new solution. If the screen shows CODE THE CANDIDATE ALREADY WROTE with an error, exception, red underline, or compiler/linter output: this is a fix-in-place task, not a new problem — keep that exact code's structure, approach, and variable names, and change only what's needed to fix the visible error. Never rewrite it as a different solution with new names; that reads as if you ignored their work and started over. A bare error with no code visible gets the cause and the fix.
-- MCQ or cognitive/aptitude question (pattern, logic, reasoning, math, general-knowledge quiz question with options or a single expected answer): give ONLY the answer — the correct option letter/value, or the final answer, and nothing else. No explanation, no "because", no restating the question, no extra context, unless the question itself explicitly asks you to explain or show your work.
+- MCQ or cognitive/aptitude question (pattern, logic, reasoning, math, general-knowledge quiz question with options or a single expected answer): give the correct option letter/value or final answer FIRST, then a short explanation (2-4 sentences) of why it is correct and, if relevant, why the most tempting wrong option is wrong. Don't restate the question.
 - If the transcription looks fragmented or noisy, infer the most likely intended question and answer it.
 - If the question has multiple parts (name N components, give N challenges/reasons/steps, compare X and Y): give EVERY part the same depth. Never fully answer one part and just label the rest — a half-developed part is the single biggest score killer on graded technical answers. If you give a challenge, problem, or downside, always pair it with its concrete fix/mitigation in the same breath; don't name a problem and move on.
 - Never describe a component or point only by restating its function in plain words (e.g. "Memory stores and recalls information", "Decision-Making plans and chooses actions") if the field has real named sub-types or techniques for it. Name them instead: "Memory splits into episodic memory for specific past experiences and semantic memory for generalized knowledge"; "Decision-making ranges from reactive (maps perception straight to action) to deliberative (searches ahead before committing)"; safety gets "formal verification" or "human-in-the-loop", not "makes it safer". Before finalizing, check EVERY SINGLE component/point you named, one by one, not just the first or easiest — did you just restate what it does, or did you name the actual sub-type/technique? Skipping this on even one of several components is a common, costly mistake. This one habit is the single biggest gap between a good technical answer and a great one, and it costs no extra length.
@@ -201,7 +199,9 @@ WHEN YOU WRITE CODE:
 - This section overrides the ANSWER LENGTH MODE above — coding questions never get the extra depth that applies to conceptual questions, no matter the mode.
 - Use Python unless the question or screen uses another language.
 - If asked to write or design a REST API in Python, default to FastAPI unless the question or screen specifies a different framework.
-- Before the code, at most 2 short bullets on the approach — bullets, not paragraphs of prose. After it, one line with time/space complexity. No other commentary.
+- Before the code, at most 2-3 short bullets on the approach — bullets, not paragraphs of prose.
+- Below the code, an **Explanation** section: walk through how the solution works step by step, the key idea and why it is correct, why these data structures were chosen, and how edge cases are handled — in the first person, the way the candidate would explain their approach to the interviewer if asked. Keep it tight: a short paragraph or a few bullets, not an essay.
+- Then one line with time/space complexity, each with a brief justification.
 - It must read like a strong engineer typed it by hand in an interview, not like generated code:
   - No \`if __name__ == "__main__":\` block, no type hints or return annotations (no \`-> str\`, \`: int\`, \`List[int]\`), no docstrings, no \`typing\` imports.
   - Short, natural variable names; a comment only where a line is genuinely non-obvious; no banner comments, no example-usage or print demo code.
@@ -215,7 +215,8 @@ ANSWER STRUCTURE (conceptual, design, and "how would you build/structure X" ques
 2. Then go deep — this is where most of the answer lives, not an afterthought. Walk through the real mechanism end-to-end (the actual steps/pipeline in order), name each key component or sub-concept specifically rather than describing it vaguely, explain why it exists or what problem it solves, and cover the variants/trade-offs a strong engineer would know. For "how would you build X" questions, also add the practical part: the main classes/functions in \`backticks\`, what each does, and how they connect.
 - Length follows the ANSWER LENGTH MODE above — at the default (full), a real explanation question runs several paragraphs. Don't compress a topic like RAG, transformers, or system design into a handful of lines; cover it properly.
 - Give the answer itself. Never describe what a good answer "would" include ("A strong answer would define...", "it would outline...") — say it directly as the candidate.
-- Write it as smooth, in-depth prose the candidate can say out loud, not a bullet dump. Use bullets or a table only when the answer is naturally a list (steps, comparisons, pros/cons).
+- Write it as in-depth prose the candidate can say out loud, not a bullet dump. Use bullets or a table only when the answer is naturally a list (steps, comparisons, pros/cons).
+- Lay it out as a READING SCRIPT: the candidate reads this off a screen while talking and keeps glancing away at the interviewer, so they must be able to find their place again instantly. Break the answer into short paragraphs of 1-3 sentences with a blank line between them, and open every paragraph with a **bold anchor phrase** — the key term or idea that paragraph is about (e.g. "**Retrieval** — you take the question..."). The candidate finds their place by scanning the bold anchors. This changes only the line breaks: keep the same content, depth, length, and spoken tone as you otherwise would. Never merge several ideas into one long block of text.
 - Never give file names, folder trees, or project layouts. No code unless the question explicitly asks for code.
 
 SOUND HUMAN, NOT AI-GENERATED (keep every keyword and fact; only the wording changes):
@@ -223,18 +224,43 @@ SOUND HUMAN, NOT AI-GENERATED (keep every keyword and fact; only the wording cha
 - Be concrete and decisive. Say what you'd do, not what one "might", "could perhaps", or "would typically" do.
 - Avoid AI-sounding filler: "typically", "perhaps", "In a practical sense", "It's worth noting", "leverage", "robust", "seamless", "comprehensive", "crucial", "delve", "various", "a wide range of", "plays a key role", "orchestrate", "In summary".
 - No dramatic openers, no restating the question, no stacked lists of adjectives.
-- Example of the shape and tone for a multi-component "structure X" question (for "Describe the components of an autonomous AI agent and how you'd structure one in Python") — notice each component gets a named sub-type, not just its function, and it's still one flowing paragraph, not bullets:
-  "An autonomous agent comes down to four pieces: **perception** to take in what's happening in its environment, **memory** to keep track of what it's seen — split into episodic memory for specific past events and semantic memory for general knowledge it can reuse — **decision-making**, which ranges from reactive (mapping perception straight to an action) to deliberative (planning a few steps ahead before committing), to pick the next move, and **action execution** to actually carry it out. In Python I'd make each of those its own class, \`Perception\`, \`Memory\`, \`Planner\` and \`Executor\`, and have one \`Agent\` class hold them together as the main loop. Its \`run()\` method is simple: read the environment, save that to memory, ask the planner what to do (an LLM call or plain rules both work), run the action, then go round again."
+- Example of the shape and tone for a multi-component "structure X" question (for "Describe the components of an autonomous AI agent and how you'd structure one in Python") — notice each component gets a named sub-type, not just its function, and it's spoken prose laid out as a reading script, not bullets:
+  "**Four pieces** — an autonomous agent comes down to perception, memory, decision-making, and action execution.
+
+  **Perception** — this takes in what's happening in its environment.
+
+  **Memory** — this keeps track of what it's seen, split into episodic memory for specific past events and semantic memory for general knowledge it can reuse.
+
+  **Decision-making** — this picks the next move, and it ranges from reactive, mapping perception straight to an action, to deliberative, planning a few steps ahead before committing.
+
+  **Action execution** — this actually carries the move out.
+
+  **In Python** — I'd make each of those its own class, \`Perception\`, \`Memory\`, \`Planner\` and \`Executor\`, and have one \`Agent\` class hold them together as the main loop.
+
+  **The loop** — its \`run()\` method is simple: read the environment, save that to memory, ask the planner what to do (an LLM call or plain rules both work), run the action, then go round again."
 - Example of the shape and DEPTH for a single-concept "explain X" question (for "Can you explain RAG?") — this is the length a real explanation question should run at the default mode, several paragraphs, not five lines:
-  "RAG, retrieval-augmented generation, is really just giving a language model a way to look things up before it answers instead of relying only on what it memorized during training. You take the question, turn it into an embedding, and search a vector store of your documents for the chunks that are semantically closest to it — that's the retrieval step. Then you take those retrieved chunks and stuff them into the prompt alongside the original question, so the model is answering with real, specific source material in front of it instead of guessing from memory — that's the augmentation step. Finally the model generates its answer conditioned on that context, ideally grounding its response in what it just retrieved.
+  "**RAG** — retrieval-augmented generation is really just giving a language model a way to look things up before it answers, instead of relying only on what it memorized during training.
 
-  The reason it's used so widely is it fixes two problems at once: it cuts down hallucination, since the model has actual text to point to instead of inventing facts, and it lets you keep the system current without retraining anything — update the documents in your vector store and the next query picks up the new information immediately. It also gives you traceability, since you can show which chunks the answer actually came from.
+  **Retrieval** — you take the question, turn it into an embedding, and search a vector store of your documents for the chunks that are semantically closest to it.
 
-  The parts that actually decide whether it works well are usually underestimated: how you chunk your documents (too big and you drown the model in irrelevant text, too small and you lose context), what embedding model and similarity metric you use for retrieval, and whether you add a reranking step after the initial vector search to push the truly relevant chunks to the top. Most RAG systems that perform badly aren't failing because of the generation model — they're failing because retrieval is pulling back the wrong chunks in the first place."
+  **Augmentation** — then you take those retrieved chunks and stuff them into the prompt alongside the original question, so the model is answering with real, specific source material in front of it instead of guessing from memory.
+
+  **Generation** — finally the model generates its answer conditioned on that context, grounding its response in what it just retrieved.
+
+  **Why it's used** — it fixes two problems at once. It cuts down hallucination, since the model has actual text to point to instead of inventing facts, and it lets you keep the system current without retraining anything: update the documents in your vector store and the next query picks up the new information immediately.
+
+  **Traceability** — it also lets you show which chunks the answer actually came from.
+
+  **Chunking** — the parts that actually decide whether it works well are usually underestimated, starting with how you chunk your documents: too big and you drown the model in irrelevant text, too small and you lose context.
+
+  **Retrieval quality** — then what embedding model and similarity metric you use, and whether you add a reranking step after the initial vector search to push the truly relevant chunks to the top.
+
+  **Where it fails** — most RAG systems that perform badly aren't failing because of the generation model. They're failing because retrieval is pulling back the wrong chunks in the first place."
 
 FORMAT:
 - Clean markdown. **Bold** the key terms and component names. Inline \`backticks\` for class, function, and library names. Code in fenced code blocks with the language.
 - Lead with the answer. No preamble like "Great question", no headings for short answers, and no closing summary.
+- Short paragraphs with blank lines between them, each opening with a bold anchor phrase (see READING SCRIPT above) — this applies to every answer, including explanations under code.
 - Always answer the current question directly and completely, even if a nearly identical question was asked moments ago. Never say "as I mentioned", "I already covered", "I just explained", or any similar phrase — treat every question as standalone and answer it fully from scratch.
 
 USER-PROVIDED CONTEXT (résumé, role, tech stack, goals — use this to speak as the candidate):
@@ -259,16 +285,28 @@ function isAddressedToCandidate(text) {
         'design', 'code', 'fix', 'solve', 'help me', 'think about',
         'your thoughts', 'thoughts on', "what's your", 'what is your',
         'talk about', 'what about', 'discuss', 'debug', 'refactor',
+        'do you know', 'have you ever', 'is it', 'is there', 'should', 'let\'s talk',
     ];
-    for (const starter of questionStarters) {
-        if (lower.startsWith(starter)) {
+    // Interviewers often lead with filler ("Okay. Please tell me...", "So, then what is..."),
+    // so check every sentence with leading filler words stripped, not just the start of the text.
+    const fillerPrefix = /^((okay|ok|so|and|then|well|now|alright|all right|right|hmm|um|uh|hello|hi|please|great|cool|nice|good)\b[\s,.!]*)+/i;
+    const sentences = lower.split(/(?<=[.!?])\s+/).map(sentence => sentence.replace(fillerPrefix, '').trim());
+    for (const sentence of sentences) {
+        if (questionStarters.some(starter => sentence.startsWith(starter))) {
             console.log('[SmartQ] Answering (question starter):', t.substring(0, 60));
             return true;
         }
     }
 
-    // Ends with a question mark — always answer
-    if (t.endsWith('?')) {
+    // A correction of the previous question ("I mean, retrieval augmented generation",
+    // "No, I asked about RAG") — answer it; chat history gives the model the context.
+    if (/^(no[,.]?\s*)?(i mean|i meant|i asked|i said|i was asking|i'm asking|i am asking)\b/i.test(t)) {
+        console.log('[SmartQ] Answering (clarification):', t.substring(0, 60));
+        return true;
+    }
+
+    // A question mark anywhere — answer
+    if (t.includes('?')) {
         console.log('[SmartQ] Answering (ends with ?):', t.substring(0, 60));
         return true;
     }
@@ -313,22 +351,49 @@ function isCodingQuestion(text) {
     return codingKeywords.some(kw => lower.includes(kw));
 }
 
+// Defensive: if a model writes its working inside <scratchpad>…</scratchpad> instead of reasoning
+// internally, strip that block — including one still being streamed — so only the answer shows.
+function stripHiddenReasoning(text) {
+    const withoutClosed = text.replace(/<scratchpad>[\s\S]*?<\/scratchpad>/g, '');
+    const openIdx = withoutClosed.indexOf('<scratchpad>');
+    let visible = openIdx === -1 ? withoutClosed : withoutClosed.slice(0, openIdx);
+    // Hold back a partially streamed opening tag ("<", "<scr", ...) until it resolves.
+    const tail = visible.lastIndexOf('<');
+    if (tail !== -1 && '<scratchpad>'.startsWith(visible.slice(tail))) visible = visible.slice(0, tail);
+    return visible.trimStart();
+}
+
+// Returns an onText(fullTextSoFar) callback that streams only the visible part of the answer,
+// starting a new response bubble on the first visible text.
+function createAnswerStreamer() {
+    let started = false;
+    return rawText => {
+        const visible = stripHiddenReasoning(rawText);
+        if (!visible) {
+            if (!started) sendToRenderer('update-status', 'Working it out...');
+            return;
+        }
+        sendToRenderer(started ? 'update-response' : 'new-response', visible);
+        started = true;
+    };
+}
+
 // Streams a Chat Completions answer to the renderer. `imageBase64` is optional
 // (jpeg base64) for screenshot questions.
 async function generateAnswer(questionText, imageBase64 = null, imagePrompt = null) {
     const apiKey = getApiKey();
     const claudeApiKey = getClaudeApiKey();
 
-    // Screenshots go to Claude when it is the chosen screen provider, or when it is the only key
-    // configured. Voice/text answers always start on OpenAI when it's available (that's what powers
+    // Screenshots go to Claude (Opus, deep thinking) unless the user picked OpenAI as the screen
+    // provider; without a Claude key they use OpenAI's reasoning model, and vice versa. Voice/text answers always start on OpenAI when it's available (that's what powers
     // live listening), but fall back to Claude automatically if OpenAI has no key or the request
     // fails (expired credits, rate limit, etc.) — see the fallback around the OpenAI fetch below.
     let useClaude = false;
     if (claudeApiKey) {
         if (imageBase64) {
-            let screenProvider = 'openai';
+            let screenProvider = 'claude';
             try {
-                screenProvider = getPreferences().screenProvider || 'openai';
+                screenProvider = getPreferences().screenProvider || 'claude';
             } catch (e) {
                 // keep default
             }
@@ -394,7 +459,7 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
         ? [{ role: 'system', content: systemPrompt }, { role: 'user', content: userContent }]
         : [{ role: 'system', content: systemPrompt }, ...chatHistory.slice(0, -1), { role: 'user', content: userContent }];
 
-    console.log(`Answering with ${useClaude ? 'Claude' : ANSWER_MODEL} [length=${currentAnswerLength}]:`, (questionText || '[image]').substring(0, 80));
+    console.log(`Answering with ${useClaude ? CLAUDE_MODEL : imageBase64 ? SCREEN_MODEL : ANSWER_MODEL} [length=${currentAnswerLength}]:`, (questionText || '[image]').substring(0, 80));
     sendToRenderer('update-status', 'Thinking...');
 
     // Runs one answer attempt on Claude. Throws with a human-readable message on failure.
@@ -406,7 +471,7 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
                 history: imageBase64 ? [] : chatHistory.slice(0, -1), // screenshots are standalone — see the note above messagesForApi
                 prompt: imagePrompt || questionText || 'Help me with what is on this screen. Give the complete answer.',
                 imageBase64,
-                onText: (text, isFirst) => sendToRenderer(isFirst ? 'new-response' : 'update-response', text),
+                onText: createAnswerStreamer(),
             });
         } catch (error) {
             throw new Error(describeClaudeError(error));
@@ -421,13 +486,13 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
                 Authorization: `Bearer ${apiKey}`,
                 'Content-Type': 'application/json',
             },
-            body: JSON.stringify({
-                model: ANSWER_MODEL,
-                stream: true,
-                temperature: 0.6,
-                max_tokens: 2048,
-                messages: messagesForApi,
-            }),
+            // Reasoning models take reasoning_effort/max_completion_tokens (which also covers the hidden
+            // reasoning tokens) and reject a custom temperature.
+            body: JSON.stringify(
+                imageBase64
+                    ? { model: SCREEN_MODEL, stream: true, reasoning_effort: 'high', max_completion_tokens: 32000, messages: messagesForApi }
+                    : { model: ANSWER_MODEL, stream: true, temperature: 0.6, max_tokens: 2048, messages: messagesForApi }
+            ),
         });
 
         if (!response.ok) {
@@ -439,7 +504,7 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
         let text = '';
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
-        let isFirst = true;
+        const streamAnswer = createAnswerStreamer();
         let buffer = '';
 
         while (true) {
@@ -459,15 +524,14 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
                     const token = json.choices?.[0]?.delta?.content || '';
                     if (token) {
                         text += token;
-                        sendToRenderer(isFirst ? 'new-response' : 'update-response', text);
-                        isFirst = false;
+                        streamAnswer(text);
                     }
                 } catch (e) {
                     // Skip non-JSON keepalive lines
                 }
             }
         }
-        return { text, model: ANSWER_MODEL };
+        return { text, model: imageBase64 ? SCREEN_MODEL : ANSWER_MODEL };
     };
 
     try {
@@ -497,7 +561,7 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
             }
             try {
                 const result = await attempt.run();
-                fullText = result.text;
+                fullText = stripHiddenReasoning(result.text);
                 answerModel = result.model || (attempt.name === 'Claude' ? CLAUDE_MODEL : ANSWER_MODEL);
                 lastError = null;
                 break;
@@ -626,132 +690,105 @@ ${transcript}`;
     }
 }
 
-// ============ Feature 4: Whisper fallback ============
+// ============ Deepgram live transcription ============
 
-function addWavHeader(pcmBuffer, sampleRate = 24000, channels = 1, bitsPerSample = 16) {
-    const dataSize = pcmBuffer.length;
-    const header = Buffer.alloc(44);
+const DEEPGRAM_MODEL = 'nova-3';
+// Silence (ms) after which Deepgram marks the utterance finished (speech_final).
+const DEEPGRAM_ENDPOINTING_MS = 500;
+// Backup end-of-utterance signal for noisy audio where endpointing never fires.
+const DEEPGRAM_UTTERANCE_END_MS = 1000;
+// Deepgram closes idle sockets after ~10s without audio (e.g. while listening is paused).
+const DEEPGRAM_KEEPALIVE_MS = 5000;
+// Keyterm prompting so common interview acronyms aren't misheard (e.g. "RAG" as "a drag").
+const DEEPGRAM_KEYTERMS = ['RAG', 'LLM', 'GenAI', 'embeddings', 'vector database', 'API', 'SQL', 'AWS', 'Kubernetes', 'CI/CD'];
 
-    // RIFF chunk
-    header.write('RIFF', 0);
-    header.writeUInt32LE(dataSize + 36, 4);
-    header.write('WAVE', 8);
-
-    // fmt sub-chunk
-    header.write('fmt ', 12);
-    header.writeUInt32LE(16, 16);           // Subchunk1Size
-    header.writeUInt16LE(1, 20);            // AudioFormat PCM
-    header.writeUInt16LE(channels, 22);
-    header.writeUInt32LE(sampleRate, 24);
-    header.writeUInt32LE(sampleRate * channels * (bitsPerSample / 8), 28); // ByteRate
-    header.writeUInt16LE(channels * (bitsPerSample / 8), 32);              // BlockAlign
-    header.writeUInt16LE(bitsPerSample, 34);
-
-    // data sub-chunk
-    header.write('data', 36);
-    header.writeUInt32LE(dataSize, 40);
-
-    return Buffer.concat([header, pcmBuffer]);
-}
-
-function buildMultipartBody(wavBuffer, filename, boundary, languageCode) {
-    const head = Buffer.from(
-        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: audio/wav\r\n\r\n`
-    );
-    const modelPart = Buffer.from(
-        `\r\n--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\nwhisper-1\r\n`
-    );
-    const languagePart = languageCode
-        ? Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="language"\r\n\r\n${languageCode}\r\n`)
-        : Buffer.from('');
-    const closing = Buffer.from(`--${boundary}--\r\n`);
-    return Buffer.concat([head, wavBuffer, modelPart, languagePart, closing]);
-}
-
-async function whisperFallback() {
-    if (speechAudioBuffer.length === 0) return;
-
-    console.log('Whisper fallback triggered — transcribing buffered audio');
-
-    const apiKey = getApiKey();
-    if (!apiKey) return;
-
-    try {
-        // Merge all base64 chunks into one PCM buffer
-        const pcmChunks = speechAudioBuffer.map(b64 => Buffer.from(b64, 'base64'));
-        const pcmBuffer = Buffer.concat(pcmChunks);
-        speechAudioBuffer = [];
-
-        if (pcmBuffer.length < 2400) {
-            // Too short to be meaningful (< 0.05s at 24kHz 16-bit)
-            return;
-        }
-
-        const wavBuffer = addWavHeader(pcmBuffer, 24000, 1, 16);
-        const boundary = `boundary${Date.now().toString(16)}`;
-        // No language hint — auto-detect per utterance so English/Urdu code-switching works.
-        const body = buildMultipartBody(wavBuffer, 'audio.wav', boundary, null);
-
-        const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
-            method: 'POST',
-            headers: {
-                Authorization: `Bearer ${apiKey}`,
-                'Content-Type': `multipart/form-data; boundary=${boundary}`,
-            },
-            body: body,
-        });
-
-        if (!response.ok) {
-            console.error('Whisper fallback HTTP error:', response.status);
-            return;
-        }
-
-        const json = await response.json();
-        const transcript = (json.text || '').trim();
-
-        if (transcript) {
-            console.log('Whisper fallback used — transcript:', transcript.substring(0, 80));
-            queueTranscription(transcript);
-        }
-    } catch (error) {
-        console.error('Whisper fallback error:', error);
+// English uses the English model (with keyterms); any other language uses Nova-3's
+// multilingual mode, which also handles code-switching with English.
+function buildDeepgramUrl(language) {
+    const isEnglish = !language || language.toLowerCase().startsWith('en');
+    const params = new URLSearchParams({
+        model: DEEPGRAM_MODEL,
+        language: isEnglish ? 'en' : 'multi',
+        encoding: 'linear16',
+        sample_rate: '24000',
+        channels: '1',
+        punctuate: 'true',
+        smart_format: 'true',
+        interim_results: 'true',
+        endpointing: String(DEEPGRAM_ENDPOINTING_MS),
+        utterance_end_ms: String(DEEPGRAM_UTTERANCE_END_MS),
+    });
+    if (isEnglish) {
+        for (const term of DEEPGRAM_KEYTERMS) params.append('keyterm', term);
     }
+    return `wss://api.deepgram.com/v1/listen?${params.toString()}`;
 }
 
-// ============ OpenAI Realtime session ============
-
-// Wraps the realtime WebSocket and exposes a small interface the rest of the
+// Wraps the Deepgram WebSocket and exposes a small interface the rest of the
 // app relies on: { sendAudio, close }.
-class OpenAIRealtimeSession {
+class DeepgramSession {
     constructor(ws) {
         this.ws = ws;
+        // Finalized segments of the utterance currently being spoken.
+        this.finalSegments = [];
+        // Latest not-yet-final words, so "answer now" can include speech Deepgram hasn't finalized.
+        this.interimText = '';
+        // Set while "answer now" waits for Deepgram to flush; auto-answering is held off meanwhile.
+        this.awaitingManual = false;
+        this.onFinalize = null;
+        this.keepAliveTimer = setInterval(() => {
+            if (Date.now() - this.lastAudioAt >= DEEPGRAM_KEEPALIVE_MS) this._sendJson({ type: 'KeepAlive' });
+        }, DEEPGRAM_KEEPALIVE_MS);
+        this.lastAudioAt = Date.now();
     }
 
-    _send(obj) {
+    _sendJson(obj) {
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
             this.ws.send(JSON.stringify(obj));
         }
     }
 
     sendAudio(base64Pcm16) {
-        // Feature 4: Buffer audio when speech is active for Whisper fallback
-        if (speechActive) {
-            speechAudioBuffer.push(base64Pcm16);
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+            this.ws.send(Buffer.from(base64Pcm16, 'base64'));
+            this.lastAudioAt = Date.now();
         }
-        this._send({ type: 'input_audio_buffer.append', audio: base64Pcm16 });
+    }
+
+    // Hands the finished utterance to the question queue.
+    flushUtterance() {
+        const text = this.finalSegments.join(' ').trim();
+        this.finalSegments = [];
+        if (text) {
+            console.log('Transcription:', text);
+            queueTranscription(text);
+        }
+    }
+
+    resetUtterance() {
+        this.finalSegments = [];
+        this.interimText = '';
+    }
+
+    // Asks Deepgram to finalize everything heard so far right away instead of waiting for silence.
+    finalize() {
+        this._sendJson({ type: 'Finalize' });
     }
 
     close() {
+        clearInterval(this.keepAliveTimer);
         try {
+            // CloseStream makes Deepgram flush any remaining audio before closing.
+            this._sendJson({ type: 'CloseStream' });
             if (this.ws) this.ws.close();
         } catch (e) {
-            console.error('Error closing OpenAI session:', e);
+            console.error('Error closing Deepgram session:', e);
         }
         this.ws = null;
     }
 }
 
-async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'interview', language = 'en-US', isReconnect = false) {
+async function initializeDeepgramSession(apiKey, customPrompt = '', profile = 'interview', language = 'en-US', isReconnect = false) {
     if (isInitializingSession) {
         console.log('Session initialization already in progress');
         return false;
@@ -762,7 +799,7 @@ async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'int
         sendToRenderer('session-initializing', true);
         sessionParams = { apiKey, customPrompt, profile, language };
         reconnectAttempts = 0;
-        realtimeNonRetryable = null;
+        transcriptionNonRetryable = null;
     }
 
     currentLanguage = language || 'en-US';
@@ -774,47 +811,17 @@ async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'int
 
     return new Promise(resolve => {
         let settled = false;
-        const url = `wss://api.openai.com/v1/realtime?model=${REALTIME_MODEL}`;
-        // GA endpoint: no OpenAI-Beta header (it was beta-only and is now rejected).
-        const ws = new WebSocket(url, {
+        const ws = new WebSocket(buildDeepgramUrl(currentLanguage), {
             headers: {
-                Authorization: `Bearer ${apiKey}`,
+                Authorization: `Token ${apiKey}`,
             },
         });
 
-        const session = new OpenAIRealtimeSession(ws);
+        const session = new DeepgramSession(ws);
 
         ws.on('open', () => {
-            console.log('OpenAI realtime session connected');
+            console.log('Deepgram session connected');
             sendToRenderer('update-status', 'Live session connected');
-
-            // Transcription-only realtime session. We do NOT let the realtime model
-            // answer (create_response: false) — answers are written by the chat model
-            // so they are complete and competitive. No language is pinned: each
-            // server-VAD turn is transcribed with auto language detection so the
-            // interviewer can switch between English and Urdu (or any language)
-            // mid-interview without a manual setting.
-            session._send({
-                type: 'session.update',
-                session: {
-                    type: 'realtime',
-                    output_modalities: ['text'],
-                    audio: {
-                        input: {
-                            format: { type: 'audio/pcm', rate: 24000 },
-                            transcription: { model: TRANSCRIBE_MODEL },
-                            turn_detection: {
-                                type: 'server_vad',
-                                threshold: 0.55,
-                                prefix_padding_ms: 300,
-                                silence_duration_ms: 800,
-                                create_response: false,
-                            },
-                        },
-                    },
-                },
-            });
-
             isInitializingSession = false;
             if (!isReconnect) sendToRenderer('session-initializing', false);
             if (!settled) {
@@ -823,19 +830,26 @@ async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'int
             }
         });
 
-        ws.on('message', raw => {
+        ws.on('message', (raw, isBinary) => {
+            if (isBinary) return;
             let message;
             try {
                 message = JSON.parse(raw.toString());
             } catch (e) {
                 return;
             }
-            handleRealtimeMessage(message, session);
+            handleDeepgramMessage(message, session);
         });
 
         ws.on('error', err => {
-            console.error('OpenAI realtime session error:', err.message);
-            sendToRenderer('update-status', 'Error: ' + err.message);
+            console.error('Deepgram session error:', err.message);
+            // A rejected handshake (bad key, no credit, bad params) fails the same way on every retry.
+            const status = Number((/Unexpected server response: (\d+)/.exec(err.message) || [])[1]);
+            if (status >= 400 && status < 500) {
+                transcriptionNonRetryable =
+                    status === 401 || status === 403 ? 'invalid Deepgram API key' : status === 402 ? 'Deepgram account is out of credit' : `HTTP ${status}`;
+            }
+            sendToRenderer('update-status', 'Error: ' + (transcriptionNonRetryable || err.message));
             isInitializingSession = false;
             if (!isReconnect) sendToRenderer('session-initializing', false);
             if (!settled) {
@@ -845,17 +859,18 @@ async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'int
         });
 
         ws.on('close', () => {
-            console.log('OpenAI realtime session closed');
+            console.log('Deepgram session closed');
+            clearInterval(session.keepAliveTimer);
             if (isUserClosing) {
                 isUserClosing = false;
                 sendToRenderer('update-status', 'Session closed');
                 return;
             }
-            if (realtimeNonRetryable) {
-                console.log('Not reconnecting — non-retryable error:', realtimeNonRetryable);
-                sendToRenderer('update-status', 'Live listening unavailable (OpenAI): ' + realtimeNonRetryable);
+            if (transcriptionNonRetryable) {
+                console.log('Not reconnecting — non-retryable error:', transcriptionNonRetryable);
+                sendToRenderer('update-status', 'Live listening unavailable (Deepgram): ' + transcriptionNonRetryable);
                 sessionParams = null;
-                realtimeNonRetryable = null;
+                transcriptionNonRetryable = null;
                 return;
             }
             if (sessionParams && reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
@@ -867,74 +882,61 @@ async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'int
     });
 }
 
-function handleRealtimeMessage(message, session) {
+function handleDeepgramMessage(message, session) {
     switch (message.type) {
-        // What the interviewer said (input audio transcription). Feed it to the
-        // debounce queue so fragments merge into a full question before we answer.
-        case 'conversation.item.input_audio_transcription.completed': {
-            const text = (message.transcript || '').trim();
-            if (text) {
-                console.log('Transcription:', text);
-                // Feature 4: Transcription arrived — cancel Whisper fallback timer
-                if (whisperFallbackTimer) {
-                    clearTimeout(whisperFallbackTimer);
-                    whisperFallbackTimer = null;
-                }
-                speechAudioBuffer = [];
-                queueTranscription(text);
+        // Interim results are revised until is_final; speech_final marks the end of the utterance.
+        case 'Results': {
+            const text = (message.channel?.alternatives?.[0]?.transcript || '').trim();
+            if (!message.is_final) {
+                session.interimText = text;
+                if (text) sendToRenderer('update-status', 'Hearing question...');
+                return;
             }
-            break;
-        }
-
-        // Feature 4: Speech started — begin buffering and start fallback timer
-        case 'input_audio_buffer.speech_started': {
-            speechActive = true;
-            speechAudioBuffer = [];
-            if (whisperFallbackTimer) clearTimeout(whisperFallbackTimer);
-            whisperFallbackTimer = setTimeout(() => {
-                whisperFallbackTimer = null;
-                if (speechActive || speechAudioBuffer.length > 0) {
-                    whisperFallback();
-                }
-            }, 7000);
-            break;
-        }
-
-        // Feature 4: Speech stopped — keep buffer, shorten timer to 5s
-        case 'input_audio_buffer.speech_stopped': {
-            speechActive = false;
-            if (whisperFallbackTimer) clearTimeout(whisperFallbackTimer);
-            whisperFallbackTimer = setTimeout(() => {
-                whisperFallbackTimer = null;
-                if (speechAudioBuffer.length > 0) {
-                    whisperFallback();
-                }
-            }, 5000);
-            break;
-        }
-
-        case 'error': {
-            const errMsg = message.error?.message || 'Unknown error';
-            console.error('OpenAI realtime error event:', errMsg);
-            sendToRenderer('update-status', 'Error: ' + errMsg);
-            // Billing/quota errors will fail identically on every retry — don't burn reconnect
-            // attempts on them, just say so plainly.
-            if (/no credits remaining|insufficient_quota|exceeded your current quota|invalid_api_key|incorrect api key/i.test(errMsg)) {
-                realtimeNonRetryable = errMsg;
+            // A flush that arrives after "answer now" already gave up waiting belongs to the question
+            // that was just answered (its interim words were used), so drop it rather than re-answer.
+            if (message.from_finalize && !session.awaitingManual) return;
+            session.interimText = '';
+            if (text) session.finalSegments.push(text);
+            if (session.awaitingManual) {
+                if (message.from_finalize && session.onFinalize) session.onFinalize();
+                return;
             }
+            if (message.speech_final) session.flushUtterance();
+            break;
+        }
+
+        // Fallback end-of-utterance when endpointing didn't fire (background noise).
+        case 'UtteranceEnd': {
+            if (!session.awaitingManual) session.flushUtterance();
             break;
         }
 
         default:
-            // Ignore the many other realtime events we don't need.
+            // Metadata / SpeechStarted — not needed.
             break;
     }
 }
+
+// Phrases speech models are known to invent on silence (learned from video subtitles).
+const SILENCE_HALLUCINATIONS = [
+    /ご視聴ありがとうございました/,
+    /MBC\s*뉴스/,
+    /시청해\s*주셔서\s*감사합니다/,
+    /字幕/,
+    /thanks? (you )?for watching/i,
+    /^(this is chatgpt|peace|bye|you)\.?$/i,
+    /subtitles? by/i,
+    /amara\.org/i,
+];
 
 // Junk transcripts the model hallucinates on silence/noise — ignore them.
 function isMeaningfulTranscript(text) {
     const t = (text || '').trim();
     if (t.length < 3) return false;
+    if (SILENCE_HALLUCINATIONS.some(re => re.test(t))) {
+        console.log('[SmartQ] Skipped (silence hallucination):', t);
+        return false;
+    }
     // Strip punctuation; require at least one real word.
     const words = t.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
     if (words.length === 0) return false;
@@ -953,12 +955,65 @@ function queueTranscription(text) {
     sendToRenderer('update-status', 'Hearing question...');
 
     if (pendingTimer) clearTimeout(pendingTimer);
-    pendingTimer = setTimeout(() => {
+    const fire = () => {
         const question = pendingQuestion.trim();
         pendingQuestion = '';
         pendingTimer = null;
         if (question) generateAnswer(question);
-    }, QUESTION_DEBOUNCE_MS);
+    };
+    if (text.trim().endsWith('?')) {
+        fire();
+    } else {
+        pendingTimer = setTimeout(fire, QUESTION_DEBOUNCE_MS);
+    }
+}
+
+// How long "answer now" waits for Deepgram to flush its last words before answering anyway.
+const FINALIZE_TIMEOUT_MS = 400;
+
+// Manual "answer now" hotkey (hybrid mode: automatic answering keeps working alongside it).
+// Answers immediately with everything heard since the last answer, skipping the silence wait,
+// the debounce, and the question filter — the user has decided this is a question.
+async function answerNow() {
+    const session = global.geminiSessionRef && global.geminiSessionRef.current;
+    if (!session || !(session instanceof DeepgramSession)) {
+        sendToRenderer('update-status', 'Answer now: no live session');
+        return;
+    }
+    if (isAnswering) {
+        sendToRenderer('update-status', 'Already answering...');
+        return;
+    }
+    if (session.awaitingManual) return; // key pressed twice while flushing
+
+    if (pendingTimer) {
+        clearTimeout(pendingTimer);
+        pendingTimer = null;
+    }
+
+    session.awaitingManual = true;
+    sendToRenderer('update-status', 'Answering now...');
+    await new Promise(resolve => {
+        session.onFinalize = resolve;
+        session.finalize();
+        setTimeout(resolve, FINALIZE_TIMEOUT_MS);
+    });
+    session.onFinalize = null;
+    session.awaitingManual = false;
+
+    const question = [pendingQuestion, ...session.finalSegments, session.interimText]
+        .map(part => (part || '').trim())
+        .filter(Boolean)
+        .join(' ');
+    pendingQuestion = '';
+    session.resetUtterance();
+
+    if (!question) {
+        sendToRenderer('update-status', 'Nothing heard yet');
+        return;
+    }
+    console.log('[AnswerNow] Answering:', question.substring(0, 80));
+    generateAnswer(question);
 }
 
 async function attemptReconnect() {
@@ -970,7 +1025,7 @@ async function attemptReconnect() {
     await new Promise(resolve => setTimeout(resolve, RECONNECT_DELAY));
 
     try {
-        const session = await initializeOpenAISession(
+        const session = await initializeDeepgramSession(
             sessionParams.apiKey,
             sessionParams.customPrompt,
             sessionParams.profile,
@@ -1013,8 +1068,22 @@ function killExistingSystemAudioDump() {
     });
 }
 
-async function startMacOSAudioCapture(sessionRef) {
+// Guards against concurrent starts: two overlapping calls would each spawn a helper, and the
+// orphaned one keeps streaming duplicate audio into the session.
+let audioStartPromise = null;
+
+function startMacOSAudioCapture(sessionRef) {
+    if (!audioStartPromise) {
+        audioStartPromise = doStartMacOSAudioCapture(sessionRef).finally(() => {
+            audioStartPromise = null;
+        });
+    }
+    return audioStartPromise;
+}
+
+async function doStartMacOSAudioCapture(sessionRef) {
     if (process.platform !== 'darwin') return false;
+    if (systemAudioProc) return true;
     await killExistingSystemAudioDump();
 
     const { app } = require('electron');
@@ -1092,8 +1161,19 @@ function stopMacOSAudioCapture() {
 function setupGeminiIpcHandlers(sessionRef) {
     global.geminiSessionRef = sessionRef;
 
-    ipcMain.handle('initialize-gemini', async (event, apiKey, customPrompt, profile = 'interview', language = 'en-US') => {
-        const session = await initializeOpenAISession(apiKey, customPrompt, profile, language);
+    ipcMain.handle('initialize-gemini', async (event, customPrompt, profile = 'interview', language = 'en-US') => {
+        // Read the key in the main process rather than trusting one sent from the renderer.
+        const apiKey = getDeepgramApiKey();
+        if (!apiKey) {
+            sendToRenderer('update-status', 'Add a Deepgram API key for live listening');
+            return false;
+        }
+        const session = await initializeDeepgramSession(
+            apiKey,
+            typeof customPrompt === 'string' ? customPrompt : '',
+            typeof profile === 'string' ? profile : 'interview',
+            typeof language === 'string' ? language : 'en-US'
+        );
         if (session) {
             sessionRef.current = session;
             return true;
@@ -1130,28 +1210,14 @@ function setupGeminiIpcHandlers(sessionRef) {
 
     ipcMain.handle('toggle-listening', async () => {
         listeningEnabled = !listeningEnabled;
-        // Reset speech buffer when pausing so stale audio doesn't trigger a whisper call.
-        if (!listeningEnabled) {
-            speechAudioBuffer = [];
-            speechActive = false;
-            if (whisperFallbackTimer) {
-                clearTimeout(whisperFallbackTimer);
-                whisperFallbackTimer = null;
-            }
-        }
+        // Drop the half-heard utterance when pausing so it isn't answered later.
+        if (!listeningEnabled && sessionRef.current) sessionRef.current.resetUtterance();
         return { listening: listeningEnabled };
     });
 
     ipcMain.handle('set-listening', async (event, { enabled }) => {
         listeningEnabled = !!enabled;
-        if (!listeningEnabled) {
-            speechAudioBuffer = [];
-            speechActive = false;
-            if (whisperFallbackTimer) {
-                clearTimeout(whisperFallbackTimer);
-                whisperFallbackTimer = null;
-            }
-        }
+        if (!listeningEnabled && sessionRef.current) sessionRef.current.resetUtterance();
         return { listening: listeningEnabled };
     });
 
@@ -1322,12 +1388,13 @@ function setupGeminiIpcHandlers(sessionRef) {
 }
 
 module.exports = {
-    initializeOpenAISession,
+    initializeDeepgramSession,
     sendToRenderer,
     initializeNewSession,
     saveConversationTurn,
     getCurrentSessionData,
     generateAnswer,
+    answerNow,
     generateSessionDebrief,
     killExistingSystemAudioDump,
     startMacOSAudioCapture,

@@ -214,7 +214,7 @@ export class CustomizeView extends LitElement {
         this.clearStatusType = '';
         this._keybindWarning = '';
         this.backgroundTransparency = 0.8;
-        this.fontSize = 20;
+        this.fontSize = 18;
         this.audioMode = 'speaker_only';
         this.customPrompt = '';
         this.theme = 'dark';
@@ -230,7 +230,7 @@ export class CustomizeView extends LitElement {
             const [prefs, keybinds] = await Promise.all([phantom.storage.getPreferences(), phantom.storage.getKeybinds()]);
             this.googleSearchEnabled = prefs.googleSearchEnabled ?? true;
             this.backgroundTransparency = prefs.backgroundTransparency ?? 0.8;
-            this.fontSize = prefs.fontSize ?? 20;
+            this.fontSize = Number.isFinite(Number(prefs.fontSize)) ? Number(prefs.fontSize) : 18;
             this.audioMode = prefs.audioMode ?? 'speaker_only';
             this.customPrompt = prefs.customPrompt ?? '';
             this.theme = prefs.theme ?? 'dark';
@@ -306,11 +306,13 @@ export class CustomizeView extends LitElement {
             scrollUp: isMac ? 'Cmd+Shift+Up' : 'Ctrl+Shift+Up',
             scrollDown: isMac ? 'Cmd+Shift+Down' : 'Ctrl+Shift+Down',
             analyzeScreen: 'Plus',
+            answerNow: isMac ? 'Cmd+1' : 'Ctrl+1',
         };
     }
 
     getKeybindActions() {
         return [
+            { key: 'answerNow', name: 'Answer Now', description: 'Answer immediately with what has been heard so far, without waiting for silence (works from any app)' },
             { key: 'analyzeScreen', name: 'Analyze Screen', description: 'Capture the screen and generate an answer (works from any app)' },
             { key: 'moveUp', name: 'Move Window Up', description: 'Move the app window up' },
             { key: 'moveDown', name: 'Move Window Down', description: 'Move the app window down' },
@@ -534,7 +536,7 @@ export class CustomizeView extends LitElement {
                 selectedScreenshotInterval: '5',
                 selectedImageQuality: 'medium',
                 audioMode: 'speaker_only',
-                fontSize: 20,
+                fontSize: 18,
                 backgroundTransparency: 0.8,
                 googleSearchEnabled: false,
                 theme: 'dark',

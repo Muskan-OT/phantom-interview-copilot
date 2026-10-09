@@ -157,6 +157,25 @@ function setupStorageIpcHandlers() {
         }
     });
 
+    ipcMain.handle('storage:get-deepgram-api-key', async () => {
+        try {
+            return { success: true, data: storage.getDeepgramApiKey() };
+        } catch (error) {
+            console.error('Error getting Deepgram API key:', error);
+            return { success: false, error: error.message };
+        }
+    });
+
+    ipcMain.handle('storage:set-deepgram-api-key', async (event, deepgramApiKey) => {
+        try {
+            storage.setDeepgramApiKey(typeof deepgramApiKey === 'string' ? deepgramApiKey.trim() : '');
+            return { success: true };
+        } catch (error) {
+            console.error('Error setting Deepgram API key:', error);
+            return { success: false, error: error.message };
+        }
+    });
+
     // ============ PREFERENCES ============
     ipcMain.handle('storage:get-preferences', async () => {
         try {

@@ -149,6 +149,7 @@ function getDefaultKeybinds() {
         scrollDown: isMac ? 'Cmd+Shift+Down' : 'Ctrl+Shift+Down',
         emergencyErase: isMac ? 'Cmd+Shift+E' : 'Ctrl+Shift+E',
         analyzeScreen: 'Plus',
+        answerNow: isMac ? 'Cmd+1' : 'Ctrl+1',
     };
 }
 
@@ -288,6 +289,12 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
         }
     }, 'emergencyErase');
 
+    // Answer now: answer immediately with what has been heard so far (global, works from any app).
+    registerShortcut(keybinds.answerNow, () => {
+        console.log('Answer now shortcut triggered');
+        require('./openai').answerNow().catch(error => console.error('Error answering now:', error));
+    }, 'answerNow');
+
     // Register analyze screen shortcut (global: fires even when another app has focus)
     if (keybinds.analyzeScreen) {
         const analyzeScreen = () => {
@@ -384,7 +391,7 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
         try {
             const { desktopCapturer } = require('electron');
             const display = screen.getPrimaryDisplay();
-            const scale = Math.min(1, 1280 / display.size.width);
+            const scale = Math.min(1, 1920 / display.size.width);
             const sources = await desktopCapturer.getSources({
                 types: ['screen'],
                 thumbnailSize: {

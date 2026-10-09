@@ -18,8 +18,10 @@ export class AssistantView extends LitElement {
         .response-container {
             flex: 1;
             overflow-y: auto;
-            font-size: 13px;
-            line-height: 1.65;
+            /* Set from the Response Font Size slider (Customize); large and airy so the reader can glance
+               away mid-answer and find their place again. */
+            font-size: var(--response-font-size, 18px);
+            line-height: 1.8;
             background: var(--bg-app);
             padding: var(--space-sm) var(--space-md);
             scroll-behavior: smooth;
@@ -162,20 +164,25 @@ export class AssistantView extends LitElement {
         .response-container h5,
         .response-container h6 { font-size: 1em; }
 
+        /* Keep lines short enough to read without losing the line on the way back. */
+        .response-container > * {
+            max-width: 65ch;
+        }
+
         .response-container p {
-            margin: 0.6em 0;
+            margin: 0 0 1.1em 0;
             color: var(--text-primary);
         }
 
         .response-container ul,
         .response-container ol {
-            margin: 0.6em 0;
+            margin: 0 0 1.1em 0;
             padding-left: 1.5em;
             color: var(--text-primary);
         }
 
         .response-container li {
-            margin: 0.3em 0;
+            margin: 0 0 0.6em 0;
         }
 
         .response-container blockquote {
@@ -200,8 +207,10 @@ export class AssistantView extends LitElement {
             border-radius: 6px;
             padding: 10px 14px;
             overflow-x: auto;
-            margin: 0.8em 0;
-            font-size: 12px;
+            margin: 1em 0 1.2em 0;
+            /* Relative to the response font size so code scales with the slider (18px -> ~15px). */
+            font-size: 0.85em;
+            line-height: 1.6;
             font-family: var(--font-mono);
         }
 

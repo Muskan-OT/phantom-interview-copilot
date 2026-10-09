@@ -17,3 +17,4 @@ Describe the key architectural component.md
 .env.*
 credentials.json
 *.local.json
+native/build/

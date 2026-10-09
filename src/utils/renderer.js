@@ -63,6 +63,13 @@ const storage = {
     async setClaudeApiKey(claudeApiKey) {
         return ipcRenderer.invoke('storage:set-claude-api-key', claudeApiKey);
     },
+    async getDeepgramApiKey() {
+        const result = await ipcRenderer.invoke('storage:get-deepgram-api-key');
+        return result.success ? result.data : '';
+    },
+    async setDeepgramApiKey(deepgramApiKey) {
+        return ipcRenderer.invoke('storage:set-deepgram-api-key', deepgramApiKey);
+    },
 
     // Résumé upload: opens a native file picker, parses PDF/DOCX/TXT, returns extracted text.
     async uploadResume() {
@@ -153,10 +160,11 @@ function arrayBufferToBase64(buffer) {
 }
 
 async function initializeGemini(profile = 'interview', language = 'en-US') {
-    const apiKey = await storage.getApiKey();
-    if (apiKey) {
+    // Live listening runs on Deepgram; the main process reads the key itself.
+    const deepgramKey = await storage.getDeepgramApiKey();
+    if (deepgramKey) {
         const prefs = await storage.getPreferences();
-        const success = await ipcRenderer.invoke('initialize-gemini', apiKey, prefs.customPrompt || '', profile, language);
+        const success = await ipcRenderer.invoke('initialize-gemini', prefs.customPrompt || '', profile, language);
         if (success) {
             phantom.setStatus('Live');
         } else {
@@ -562,10 +570,28 @@ async function captureScreenshot(imageQuality = 'medium', isManual = false) {
     );
 }
 
-const MANUAL_SCREENSHOT_PROMPT = `Answer what is on this screen, as concisely as possible while still answering it fully.
-- Coding problem: at most 2 short bullets of approach, then the full solution in Python (unless the screen uses another language), then one line of time/space complexity.
-- MCQ or cognitive/aptitude/reasoning question: ONLY the answer — the correct option or final value, nothing else, no explanation, unless it explicitly asks you to explain.
-- Any other question: a direct answer with only the context needed to answer it fully. No theory, no code.`;
+const MANUAL_SCREENSHOT_PROMPT = `Answer what is on this screen. Correctness matters more than speed, so think it through carefully before answering:
+- Output-prediction questions: trace execution line by line, tracking every variable's value. For JavaScript, run all synchronous code first, then ALL microtasks (promise callbacks) in order, then timers/macrotasks one at a time in the order they were queued. Remember \`var\` is function-scoped (closures see its final value) while \`let\` is block-scoped per iteration.
+- MCQ/aptitude/reasoning: evaluate every option before choosing.
+- Coding problems: check the solution against the examples and edge cases before answering.
+
+Every answer must include an explanation, so the candidate can answer "explain your approach" or "why?" out loud. Format by question type:
+
+Coding problem:
+1. **Approach** — 2-3 short bullets.
+2. The full, working solution in a code block, in Python unless the screen uses another language.
+3. **Explanation** — below the code, walk through how the solution works step by step, the key idea and why it is correct, why these data structures were chosen, and how edge cases are handled. Write it in the first person, the way the candidate would say it to an interviewer.
+4. **Complexity** — time and space, with a one-line justification each.
+
+Output-prediction question:
+1. The exact output in a code block.
+2. **Explanation** — why, in execution order (e.g. sync code, then microtasks, then timers), pointing out the tricky part.
+
+MCQ / aptitude / reasoning question:
+1. **Answer:** the correct option or final value, first.
+2. **Explanation:** 2-4 sentences on why it is correct, and why the most tempting wrong option is wrong.
+
+Any other question: a direct answer first, then a short **Explanation** of the reasoning.`;
 
 // Sends a jpeg (base64) with the screen prompt; the answer streams back via new-response/update-response.
 async function sendScreenshotForAnalysis(base64data) {
@@ -623,8 +649,8 @@ async function captureManualScreenshot(imageQuality = null) {
         return;
     }
 
-    // Downscale to max 1280px wide for faster transfer — vision models don't need 4K
-    const MAX_WIDTH = 1280;
+    // Downscale to max 1920px wide — enough to keep small code/IDE text legible without sending 4K
+    const MAX_WIDTH = 1920;
     const srcW = hiddenVideo.videoWidth;
     const srcH = hiddenVideo.videoHeight;
     let destW = srcW;
@@ -1063,6 +1089,9 @@ const theme = {
             const themeName = prefs.theme || 'dark';
             const alpha = prefs.backgroundTransparency ?? 0.8;
             this.apply(themeName, alpha);
+            // Older configs stored fontSize as 'medium'; anything non-numeric falls back to the default.
+            const fontSize = Number(prefs.fontSize);
+            document.documentElement.style.setProperty('--response-font-size', `${Number.isFinite(fontSize) ? fontSize : 18}px`);
             return themeName;
         } catch (err) {
             this.apply('dark');

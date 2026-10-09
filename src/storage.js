@@ -25,7 +25,7 @@ const DEFAULT_PREFERENCES = {
     selectedImageQuality: 'medium',
     advancedMode: false,
     audioMode: 'speaker_only',
-    fontSize: 'medium',
+    fontSize: 18,
     backgroundTransparency: 0.55,
     googleSearchEnabled: false,
     ollamaHost: 'http://127.0.0.1:11434',
@@ -217,6 +217,14 @@ function getClaudeApiKey() {
 
 function setClaudeApiKey(claudeApiKey) {
     return setCredentials({ claudeApiKey });
+}
+
+function getDeepgramApiKey() {
+    return getCredentials().deepgramApiKey || '';
+}
+
+function setDeepgramApiKey(deepgramApiKey) {
+    return setCredentials({ deepgramApiKey });
 }
 
 // ============ PREFERENCES ============
@@ -527,6 +535,8 @@ module.exports = {
     setGroqApiKey,
     getClaudeApiKey,
     setClaudeApiKey,
+    getDeepgramApiKey,
+    setDeepgramApiKey,
 
     // Preferences
     getPreferences,

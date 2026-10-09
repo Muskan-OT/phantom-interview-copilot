@@ -681,6 +681,17 @@ export class PhantomApp extends LitElement {
     // ── Session start ──
 
     async handleStart() {
+        // Cmd+Enter fires both the global shortcut and the main view's key handler; only start once.
+        if (this._starting || this.sessionActive) return;
+        this._starting = true;
+        try {
+            await this._doStart();
+        } finally {
+            this._starting = false;
+        }
+    }
+
+    async _doStart() {
         const prefs = await phantom.storage.getPreferences();
         const providerMode = prefs.providerMode === 'cloud' ? 'byok' : (prefs.providerMode || 'byok');
 
@@ -712,9 +723,10 @@ export class PhantomApp extends LitElement {
                 return;
             }
         } else {
-            const [apiKey, claudeApiKey] = await Promise.all([
+            const [apiKey, claudeApiKey, deepgramApiKey] = await Promise.all([
                 phantom.storage.getApiKey(),
                 phantom.storage.getClaudeApiKey(),
+                phantom.storage.getDeepgramApiKey(),
             ]);
             if (!apiKey && !claudeApiKey) {
                 const mainView = this.shadowRoot.querySelector('main-view');
@@ -724,11 +736,11 @@ export class PhantomApp extends LitElement {
                 return;
             }
 
-            if (apiKey) {
+            if (deepgramApiKey) {
                 await phantom.initializeGemini(this.selectedProfile, this.selectedLanguage);
             } else {
-                // Claude-only: screen analysis works, live listening needs an OpenAI key.
-                this.setStatus('Screen analysis only (Claude)');
+                // Without Deepgram there is no live listening; screen analysis and typed questions still work.
+                this.setStatus('Screen analysis only (add a Deepgram key for live listening)');
             }
         }
 
