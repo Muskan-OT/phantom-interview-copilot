@@ -20,6 +20,12 @@ app.whenReady().then(async () => {
     // Initialize storage (checks version, resets if needed)
     storage.initializeStorage();
 
+    // No Dock icon or Cmd+Tab entry on macOS. The window is reached via the toggle-visibility shortcut,
+    // and the app is quit from the main screen's close button or the emergency-erase shortcut.
+    if (process.platform === 'darwin' && app.dock) {
+        app.dock.hide();
+    }
+
     // Trigger screen recording permission prompt on macOS if not already granted
     if (process.platform === 'darwin') {
         const { desktopCapturer } = require('electron');

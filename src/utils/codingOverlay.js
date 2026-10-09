@@ -33,6 +33,12 @@ function openCodingOverlay(question, starterCode) {
         },
     });
 
+    // Same as the main window: exclude from screen sharing and screenshots.
+    codingOverlayWindow.setContentProtection(true);
+    if (process.platform === 'darwin') {
+        codingOverlayWindow.setHiddenInMissionControl(true);
+    }
+
     const overlayPath = path.join(__dirname, '../coding-overlay.html');
     codingOverlayWindow.loadFile(overlayPath);
 
