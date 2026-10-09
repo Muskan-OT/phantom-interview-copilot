@@ -1,0 +1,19 @@
+node_modules/
+out/
+dist/
+build/
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
+
+# Stray scratch notes dropped in the project root while working in the IDE
+Describe the key architectural component.md
+
+# Local runtime data lives in the OS user-data dir (see src/storage.js), never here —
+# these patterns are just a safety net in case anything ever gets created locally.
+.env
+.env.*
+credentials.json
+*.local.json

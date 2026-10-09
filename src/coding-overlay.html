@@ -1,0 +1,481 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="content-security-policy" content="script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline';" />
+    <title>Code Assistant</title>
+    <style>
+        :root {
+            --bg-app: #0A0A0A;
+            --bg-surface: #111111;
+            --bg-elevated: #191919;
+            --bg-hover: #1F1F1F;
+            --text-primary: #F5F5F5;
+            --text-secondary: #999999;
+            --text-muted: #555555;
+            --border: #222222;
+            --border-strong: #333333;
+            --accent: #3B82F6;
+            --accent-hover: #2563EB;
+            --font: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+            --font-mono: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', monospace;
+            --radius-sm: 4px;
+            --radius-md: 8px;
+            --space-xs: 4px;
+            --space-sm: 8px;
+            --space-md: 16px;
+            --space-lg: 24px;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            background: var(--bg-app);
+            color: var(--text-primary);
+            font-family: var(--font);
+            font-size: 13px;
+            overflow: hidden;
+        }
+
+        .app {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+
+        /* Title bar / drag region */
+        .titlebar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            height: 36px;
+            padding: 0 var(--space-md);
+            background: var(--bg-surface);
+            border-bottom: 1px solid var(--border);
+            -webkit-app-region: drag;
+            flex-shrink: 0;
+        }
+
+        .titlebar-left {
+            display: flex;
+            align-items: center;
+            gap: var(--space-sm);
+            -webkit-app-region: no-drag;
+        }
+
+        .titlebar-title {
+            font-size: 12px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            -webkit-app-region: drag;
+            pointer-events: none;
+        }
+
+        .titlebar-right {
+            display: flex;
+            align-items: center;
+            gap: var(--space-sm);
+            -webkit-app-region: no-drag;
+        }
+
+        .close-btn {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #FF5F57;
+            border: none;
+            cursor: pointer;
+            padding: 0;
+        }
+
+        .close-btn:hover {
+            opacity: 0.8;
+        }
+
+        .icon-btn {
+            background: var(--bg-elevated);
+            border: 1px solid var(--border);
+            color: var(--text-secondary);
+            cursor: pointer;
+            padding: 4px 10px;
+            border-radius: var(--radius-sm);
+            font-size: 11px;
+            font-family: var(--font-mono);
+            transition: color 0.15s ease, border-color 0.15s ease;
+        }
+
+        .icon-btn:hover {
+            color: var(--text-primary);
+            border-color: var(--border-strong);
+        }
+
+        /* Question display */
+        .question-panel {
+            padding: var(--space-md);
+            background: var(--bg-surface);
+            border-bottom: 1px solid var(--border);
+            max-height: 140px;
+            overflow-y: auto;
+            flex-shrink: 0;
+        }
+
+        .question-label {
+            font-size: 10px;
+            font-weight: 600;
+            color: var(--text-muted);
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            margin-bottom: var(--space-xs);
+        }
+
+        .question-text {
+            color: var(--text-primary);
+            font-size: 13px;
+            line-height: 1.5;
+        }
+
+        .question-text.empty {
+            color: var(--text-muted);
+            font-style: italic;
+        }
+
+        /* Main body: editor + solution */
+        .body {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 0;
+        }
+
+        .editor-section {
+            flex: 1;
+            min-height: 0;
+            position: relative;
+        }
+
+        #monaco-container {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Solution panel */
+        .solution-panel {
+            border-top: 1px solid var(--border);
+            background: var(--bg-surface);
+            flex-shrink: 0;
+        }
+
+        .solution-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: var(--space-xs) var(--space-md);
+            border-bottom: 1px solid var(--border);
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .solution-header-label {
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+        }
+
+        .solution-header-status {
+            font-size: 11px;
+            color: var(--text-muted);
+            font-family: var(--font-mono);
+        }
+
+        .solution-header-status.ready {
+            color: #22C55E;
+        }
+
+        .solution-body {
+            max-height: 180px;
+            overflow-y: auto;
+            padding: var(--space-sm) var(--space-md);
+            display: none;
+        }
+
+        .solution-body.expanded {
+            display: block;
+        }
+
+        .solution-body pre {
+            background: var(--bg-elevated);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: var(--space-sm);
+            overflow-x: auto;
+            font-family: var(--font-mono);
+            font-size: 12px;
+            line-height: 1.5;
+            color: var(--text-primary);
+            white-space: pre-wrap;
+            word-break: break-word;
+            margin: 0;
+        }
+
+        .solution-body p {
+            color: var(--text-primary);
+            font-size: 13px;
+            line-height: 1.5;
+            margin: var(--space-xs) 0;
+        }
+
+        /* Loading dots */
+        .loading {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            padding: var(--space-sm) 0;
+        }
+
+        .dot {
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: var(--accent);
+            animation: bounce 1.2s infinite;
+        }
+
+        .dot:nth-child(2) { animation-delay: 0.2s; }
+        .dot:nth-child(3) { animation-delay: 0.4s; }
+
+        @keyframes bounce {
+            0%, 60%, 100% { transform: translateY(0); }
+            30% { transform: translateY(-5px); }
+        }
+
+        ::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #444; }
+    </style>
+</head>
+<body>
+<div class="app">
+    <!-- Title bar -->
+    <div class="titlebar">
+        <div class="titlebar-left">
+            <button class="close-btn" id="closeBtn" title="Close"></button>
+        </div>
+        <span class="titlebar-title">Code Assistant</span>
+        <div class="titlebar-right">
+            <button class="icon-btn" id="copyBtn">Copy Solution</button>
+        </div>
+    </div>
+
+    <!-- Question display -->
+    <div class="question-panel">
+        <div class="question-label">Question</div>
+        <div class="question-text empty" id="questionText">Waiting for a coding question...</div>
+    </div>
+
+    <!-- Editor + Solution -->
+    <div class="body">
+        <div class="editor-section">
+            <div id="monaco-container"></div>
+        </div>
+
+        <div class="solution-panel">
+            <div class="solution-header" id="solutionToggle">
+                <span class="solution-header-label">AI Solution</span>
+                <span class="solution-header-status" id="solutionStatus">Waiting...</span>
+            </div>
+            <div class="solution-body" id="solutionBody">
+                <div class="loading" id="loadingIndicator">
+                    <div class="dot"></div>
+                    <div class="dot"></div>
+                    <div class="dot"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Load Monaco Editor from CDN
+    var require = { paths: { vs: 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs' } };
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/loader.min.js"></script>
+<script>
+    let editor = null;
+    let currentSolution = '';
+    let solutionExpanded = false;
+
+    // Initialize Monaco
+    require(['vs/editor/editor.main'], function () {
+        monaco.editor.defineTheme('overlay-dark', {
+            base: 'vs-dark',
+            inherit: true,
+            rules: [],
+            colors: {
+                'editor.background': '#0A0A0A',
+                'editor.lineHighlightBackground': '#111111',
+                'editorLineNumber.foreground': '#333333',
+                'editor.selectionBackground': '#3B82F620',
+            },
+        });
+
+        editor = monaco.editor.create(document.getElementById('monaco-container'), {
+            value: '// Your code here...',
+            language: 'javascript',
+            theme: 'overlay-dark',
+            fontSize: 13,
+            fontFamily: "'SF Mono', 'Menlo', 'Monaco', 'Consolas', monospace",
+            minimap: { enabled: false },
+            scrollBeyondLastLine: false,
+            lineNumbers: 'on',
+            wordWrap: 'on',
+            automaticLayout: true,
+            padding: { top: 12, bottom: 12 },
+            suggest: { showWords: false },
+        });
+    });
+
+    // Detect language from code snippet
+    function detectLanguage(code) {
+        if (!code) return 'javascript';
+        const lower = code.toLowerCase();
+        if (lower.includes('def ') || lower.includes('import ') && lower.includes(':')) return 'python';
+        if (lower.includes('public class') || lower.includes('public static void')) return 'java';
+        if (lower.includes('#include') || lower.includes('int main')) return 'cpp';
+        if (lower.includes('func ') && (lower.includes('{') || lower.includes('go '))) return 'go';
+        if (lower.includes('fn ') && lower.includes('->')) return 'rust';
+        if (lower.includes('```python')) return 'python';
+        if (lower.includes('```java')) return 'java';
+        if (lower.includes('```cpp') || lower.includes('```c++')) return 'cpp';
+        if (lower.includes('```go')) return 'go';
+        if (lower.includes('```rust')) return 'rust';
+        if (lower.includes('```typescript') || lower.includes('```ts')) return 'typescript';
+        return 'javascript';
+    }
+
+    // Extract code block from markdown
+    function extractCodeBlock(text) {
+        const match = text.match(/```[\w]*\n?([\s\S]*?)```/);
+        return match ? match[1].trim() : null;
+    }
+
+    // Render simple markdown-like content into HTML
+    function renderSolutionText(text) {
+        // Convert fenced code blocks
+        let html = text
+            .replace(/```[\w]*\n?([\s\S]*?)```/g, (_, code) => `<pre>${escapeHtml(code.trim())}</pre>`)
+            .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+            .replace(/`([^`]+)`/g, '<code style="background:#191919;padding:1px 5px;border-radius:3px;font-family:monospace;font-size:12px">$1</code>')
+            .replace(/\n/g, '<br>');
+        return html;
+    }
+
+    function escapeHtml(str) {
+        return str
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    // IPC bridge from preload
+    if (window.codingBridge) {
+        window.codingBridge.onQuestionUpdate(function (data) {
+            const qEl = document.getElementById('questionText');
+            if (data.question) {
+                qEl.textContent = data.question;
+                qEl.classList.remove('empty');
+            }
+
+            // Show loading state in solution panel
+            const statusEl = document.getElementById('solutionStatus');
+            statusEl.textContent = 'Generating...';
+            statusEl.className = 'solution-header-status';
+
+            const bodyEl = document.getElementById('solutionBody');
+            bodyEl.classList.add('expanded');
+            solutionExpanded = true;
+            document.getElementById('loadingIndicator').style.display = 'flex';
+
+            // Pre-seed editor language if we can detect it
+            if (editor && data.starterCode) {
+                const lang = detectLanguage(data.starterCode);
+                monaco.editor.setModelLanguage(editor.getModel(), lang);
+                editor.setValue(data.starterCode);
+            } else if (editor) {
+                editor.setValue('// Generating solution...');
+            }
+        });
+
+        window.codingBridge.onSolutionUpdate(function (data) {
+            currentSolution = data.solution || '';
+
+            // Hide loading
+            document.getElementById('loadingIndicator').style.display = 'none';
+
+            // Update status
+            const statusEl = document.getElementById('solutionStatus');
+            statusEl.textContent = 'Ready';
+            statusEl.className = 'solution-header-status ready';
+
+            // Render solution text
+            const bodyEl = document.getElementById('solutionBody');
+            const rendered = renderSolutionText(currentSolution);
+            bodyEl.innerHTML = `<div style="padding-bottom:8px">${rendered}</div>`;
+            bodyEl.classList.add('expanded');
+            solutionExpanded = true;
+
+            // Also try to put extracted code into the editor
+            if (editor) {
+                const code = extractCodeBlock(currentSolution);
+                if (code) {
+                    const lang = detectLanguage(currentSolution);
+                    monaco.editor.setModelLanguage(editor.getModel(), lang);
+                    editor.setValue(code);
+                }
+            }
+        });
+    }
+
+    // Toggle solution panel
+    document.getElementById('solutionToggle').addEventListener('click', function () {
+        const bodyEl = document.getElementById('solutionBody');
+        solutionExpanded = !solutionExpanded;
+        if (solutionExpanded) {
+            bodyEl.classList.add('expanded');
+        } else {
+            bodyEl.classList.remove('expanded');
+        }
+    });
+
+    // Copy solution button
+    document.getElementById('copyBtn').addEventListener('click', function () {
+        const textToCopy = editor ? editor.getValue() : currentSolution;
+        if (textToCopy) {
+            navigator.clipboard.writeText(textToCopy).then(() => {
+                const btn = document.getElementById('copyBtn');
+                const orig = btn.textContent;
+                btn.textContent = 'Copied!';
+                setTimeout(() => { btn.textContent = orig; }, 1500);
+            });
+        }
+    });
+
+    // Close button
+    document.getElementById('closeBtn').addEventListener('click', function () {
+        if (window.codingBridge) {
+            window.codingBridge.close();
+        }
+        window.close();
+    });
+</script>
+</body>
+</html>

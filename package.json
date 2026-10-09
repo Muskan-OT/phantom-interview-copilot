@@ -1,0 +1,49 @@
+{
+    "name": "phantom",
+    "productName": "Phantom",
+    "version": "0.7.0",
+    "description": "Phantom — your invisible AI interview co-pilot",
+    "main": "src/index.js",
+    "scripts": {
+        "start": "electron-forge start",
+        "package": "electron-forge package",
+        "make": "electron-forge make",
+        "publish": "electron-forge publish",
+        "lint": "echo \"No linting configured\""
+    },
+    "keywords": [
+        "phantom",
+        "ai interview assistant",
+        "interview copilot",
+        "ai assistant",
+        "realtime ai"
+    ],
+    "author": {
+        "name": "Muneeb Anwar",
+        "email": "ikonicdeveloper@gmail.com"
+    },
+    "license": "GPL-3.0",
+    "dependencies": {
+        "@anthropic-ai/sdk": "^0.125.0",
+        "@google/genai": "^1.2.0",
+        "@huggingface/transformers": "^3.8.1",
+        "electron-squirrel-startup": "^1.0.1",
+        "mammoth": "^1.12.3",
+        "ollama": "^0.6.3",
+        "pdf-parse": "^2.4.5",
+        "ws": "^8.19.0"
+    },
+    "devDependencies": {
+        "@electron-forge/cli": "^7.8.1",
+        "@electron-forge/maker-deb": "^7.8.1",
+        "@electron-forge/maker-dmg": "^7.8.1",
+        "@electron-forge/maker-rpm": "^7.8.1",
+        "@electron-forge/maker-squirrel": "^7.8.1",
+        "@electron-forge/maker-zip": "^7.8.1",
+        "@electron-forge/plugin-auto-unpack-natives": "^7.8.1",
+        "@electron-forge/plugin-fuses": "^7.8.1",
+        "@electron/fuses": "^1.8.0",
+        "@reforged/maker-appimage": "^5.0.0",
+        "electron": "^30.0.5"
+    }
+}
