@@ -48,7 +48,6 @@ let currentAnswerLength = 'full'; // 'quick' | 'full' | 'verbose'
 // Audio gate: always on by default so the session starts listening immediately.
 let listeningEnabled = true;
 
-
 // Audio capture variables
 let systemAudioProc = null;
 
@@ -163,11 +162,13 @@ function buildAnswerSystemPrompt(profile, customPrompt) {
 
     // Feature 5: answer length instructions
     const lengthMode = currentAnswerLength || 'full';
-    const lengthInstructions = {
-        quick: 'ANSWER LENGTH MODE: quick — short everywhere, even conceptual questions: a few sentences or bullets that hit only the core point. MCQ/cognitive and coding questions are unaffected — they always follow their own rules below.',
-        full: 'ANSWER LENGTH MODE: full (DEFAULT) — for a conceptual, technical, or "explain X" question, this means genuinely thorough: several full paragraphs that actually teach the topic — the mechanism end-to-end, each key component or step named specifically, why it exists/what problem it solves, and the trade-offs or variants that matter. A 5-6 line answer to something like "explain RAG" is not acceptable at this length — that topic alone easily fills the content of 3-4 paragraphs (laid out as more, shorter script paragraphs — see READING SCRIPT below; the shorter paragraphs never mean less content). MCQ/cognitive and coding questions are unaffected — they always follow their own rules below regardless of this mode.',
-        verbose: 'ANSWER LENGTH MODE: verbose — even more than full: add concrete examples, comparisons to alternatives, and edge cases/pitfalls. MCQ/cognitive and coding questions are unaffected.',
-    }[lengthMode] ||
+    const lengthInstructions =
+        {
+            quick: 'ANSWER LENGTH MODE: quick — short everywhere, even conceptual questions: a few sentences or bullets that hit only the core point. MCQ/cognitive and coding questions are unaffected — they always follow their own rules below.',
+            full: 'ANSWER LENGTH MODE: full (DEFAULT) — for a conceptual, technical, or "explain X" question, this means genuinely thorough: several full paragraphs that actually teach the topic — the mechanism end-to-end, each key component or step named specifically, why it exists/what problem it solves, and the trade-offs or variants that matter. A 5-6 line answer to something like "explain RAG" is not acceptable at this length — that topic alone easily fills the content of 3-4 paragraphs (laid out as more, shorter script paragraphs — see READING SCRIPT below; the shorter paragraphs never mean less content). MCQ/cognitive and coding questions are unaffected — they always follow their own rules below regardless of this mode.',
+            verbose:
+                'ANSWER LENGTH MODE: verbose — even more than full: add concrete examples, comparisons to alternatives, and edge cases/pitfalls. MCQ/cognitive and coding questions are unaffected.',
+        }[lengthMode] ||
         'ANSWER LENGTH MODE: full (DEFAULT) — for a conceptual, technical, or "explain X" question, this means genuinely thorough: several full paragraphs that actually teach the topic. MCQ/cognitive and coding questions always follow their own rules below regardless of this mode.';
 
     return `You are a silent ghostwriter for a human candidate during ${profileLine}. You receive live transcriptions of what the OTHER person says and your job is to compose the candidate's ideal spoken response.
@@ -279,15 +280,53 @@ function isAddressedToCandidate(text) {
     // Check question/request starters FIRST — short imperative phrases like
     // "Write a C++ function" are valid questions even when under 5 words.
     const questionStarters = [
-        'what', 'how', 'why', 'when', 'where', 'who', 'which',
-        'can you', 'could you', 'would you', 'do you', 'did you',
-        'have you', 'are you', 'were you',
-        'tell me', 'explain', 'describe', 'walk me', 'talk me through',
-        'give me an', 'show me', 'write', 'implement', 'create', 'build',
-        'design', 'code', 'fix', 'solve', 'help me', 'think about',
-        'your thoughts', 'thoughts on', "what's your", 'what is your',
-        'talk about', 'what about', 'discuss', 'debug', 'refactor',
-        'do you know', 'have you ever', 'is it', 'is there', 'should', 'let\'s talk',
+        'what',
+        'how',
+        'why',
+        'when',
+        'where',
+        'who',
+        'which',
+        'can you',
+        'could you',
+        'would you',
+        'do you',
+        'did you',
+        'have you',
+        'are you',
+        'were you',
+        'tell me',
+        'explain',
+        'describe',
+        'walk me',
+        'talk me through',
+        'give me an',
+        'show me',
+        'write',
+        'implement',
+        'create',
+        'build',
+        'design',
+        'code',
+        'fix',
+        'solve',
+        'help me',
+        'think about',
+        'your thoughts',
+        'thoughts on',
+        "what's your",
+        'what is your',
+        'talk about',
+        'what about',
+        'discuss',
+        'debug',
+        'refactor',
+        'do you know',
+        'have you ever',
+        'is it',
+        'is there',
+        'should',
+        "let's talk",
     ];
     // Interviewers often lead with filler ("Okay. Please tell me...", "So, then what is..."),
     // so check every sentence with leading filler words stripped, not just the start of the text.
@@ -323,9 +362,19 @@ function isAddressedToCandidate(text) {
 
     // Interviewer acknowledgment phrases — skip
     const skipPrefixes = [
-        /^i /i, /^we /i, /^so /i, /^as i /i,
-        /^thank/i, /^great/i, /^perfect/i, /^okay/i,
-        /^yes,/i, /^no,/i, /^right,/i, /^exactly/i, /^sure/i,
+        /^i /i,
+        /^we /i,
+        /^so /i,
+        /^as i /i,
+        /^thank/i,
+        /^great/i,
+        /^perfect/i,
+        /^okay/i,
+        /^yes,/i,
+        /^no,/i,
+        /^right,/i,
+        /^exactly/i,
+        /^sure/i,
     ];
     for (const pat of skipPrefixes) {
         if (pat.test(t)) {
@@ -344,11 +393,31 @@ function isCodingQuestion(text) {
     if (!text) return false;
     const lower = text.toLowerCase();
     const codingKeywords = [
-        'write a function', 'implement', 'code', 'algorithm', 'leetcode',
-        'binary', 'array', 'string', 'linked list', 'tree', 'graph',
-        'dynamic programming', 'sort', 'search', 'recursion', 'complexity',
-        'big o', 'data structure', 'write code', 'programming', 'debug',
-        'fix this code', 'what does this code', 'output of', 'time complexity',
+        'write a function',
+        'implement',
+        'code',
+        'algorithm',
+        'leetcode',
+        'binary',
+        'array',
+        'string',
+        'linked list',
+        'tree',
+        'graph',
+        'dynamic programming',
+        'sort',
+        'search',
+        'recursion',
+        'complexity',
+        'big o',
+        'data structure',
+        'write code',
+        'programming',
+        'debug',
+        'fix this code',
+        'what does this code',
+        'output of',
+        'time complexity',
     ];
     return codingKeywords.some(kw => lower.includes(kw));
 }
@@ -430,7 +499,9 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
         try {
             const { notifyOverlayIfOpen } = require('./codingOverlay');
             notifyOverlayIfOpen(questionText);
-        } catch (e) { /* overlay not available */ }
+        } catch (e) {
+            /* overlay not available */
+        }
     }
 
     // Build the user message (text and/or image).
@@ -458,10 +529,16 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
     // last one and the model would echo the previous answer. Only carry real conversation
     // history for text/voice questions, where prior turns are genuinely part of the same chat.
     const messagesForApi = imageBase64
-        ? [{ role: 'system', content: systemPrompt }, { role: 'user', content: userContent }]
+        ? [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userContent },
+          ]
         : [{ role: 'system', content: systemPrompt }, ...chatHistory.slice(0, -1), { role: 'user', content: userContent }];
 
-    console.log(`Answering with ${useClaude ? CLAUDE_MODEL : imageBase64 ? SCREEN_MODEL : ANSWER_MODEL} [length=${currentAnswerLength}]:`, (questionText || '[image]').substring(0, 80));
+    console.log(
+        `Answering with ${useClaude ? CLAUDE_MODEL : imageBase64 ? SCREEN_MODEL : ANSWER_MODEL} [length=${currentAnswerLength}]:`,
+        (questionText || '[image]').substring(0, 80)
+    );
     sendToRenderer('update-status', 'Thinking...');
 
     // Runs one answer attempt on Claude. Throws with a human-readable message on failure.
@@ -593,7 +670,9 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
             try {
                 const { updateCodingOverlay } = require('./codingOverlay');
                 updateCodingOverlay(fullText.trim());
-            } catch (e) { /* overlay not open or not available */ }
+            } catch (e) {
+                /* overlay not open or not available */
+            }
         }
 
         console.log('Answer completed');
@@ -695,6 +774,9 @@ ${transcript}`;
 // ============ Deepgram live transcription ============
 
 const DEEPGRAM_MODEL = 'nova-3';
+// Auto-answer on speaker pauses. Off: speech accumulates until the "Answer Now" hotkey,
+// so multi-sentence context from the interviewer isn't answered piece by piece.
+const AUTO_ANSWER_ENABLED = false;
 // Silence (ms) after which Deepgram marks the utterance finished (speech_final).
 const DEEPGRAM_ENDPOINTING_MS = 500;
 // Backup end-of-utterance signal for noisy audio where endpointing never fires.
@@ -849,7 +931,11 @@ async function initializeDeepgramSession(apiKey, customPrompt = '', profile = 'i
             const status = Number((/Unexpected server response: (\d+)/.exec(err.message) || [])[1]);
             if (status >= 400 && status < 500) {
                 transcriptionNonRetryable =
-                    status === 401 || status === 403 ? 'invalid Deepgram API key' : status === 402 ? 'Deepgram account is out of credit' : `HTTP ${status}`;
+                    status === 401 || status === 403
+                        ? 'invalid Deepgram API key'
+                        : status === 402
+                          ? 'Deepgram account is out of credit'
+                          : `HTTP ${status}`;
             }
             sendToRenderer('update-status', 'Error: ' + (transcriptionNonRetryable || err.message));
             isInitializingSession = false;
@@ -903,13 +989,17 @@ function handleDeepgramMessage(message, session) {
                 if (message.from_finalize && session.onFinalize) session.onFinalize();
                 return;
             }
-            if (message.speech_final) session.flushUtterance();
+            if (message.speech_final) {
+                // Manual mode: keep the segments buffered for the "Answer Now" hotkey.
+                if (AUTO_ANSWER_ENABLED) session.flushUtterance();
+                else if (session.finalSegments.length) sendToRenderer('update-status', 'Heard — press Answer Now to respond');
+            }
             break;
         }
 
         // Fallback end-of-utterance when endpointing didn't fire (background noise).
         case 'UtteranceEnd': {
-            if (!session.awaitingManual) session.flushUtterance();
+            if (AUTO_ANSWER_ENABLED && !session.awaitingManual) session.flushUtterance();
             break;
         }
 
@@ -940,7 +1030,10 @@ function isMeaningfulTranscript(text) {
         return false;
     }
     // Strip punctuation; require at least one real word.
-    const words = t.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+    const words = t
+        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+        .split(/\s+/)
+        .filter(Boolean);
     if (words.length === 0) return false;
     return true;
 }
@@ -973,7 +1066,7 @@ function queueTranscription(text) {
 // How long "answer now" waits for Deepgram to flush its last words before answering anyway.
 const FINALIZE_TIMEOUT_MS = 400;
 
-// Manual "answer now" hotkey (hybrid mode: automatic answering keeps working alongside it).
+// Manual "answer now" hotkey — the only way live speech gets answered while AUTO_ANSWER_ENABLED is off.
 // Answers immediately with everything heard since the last answer, skipping the silence wait,
 // the debounce, and the question filter — the user has decided this is a question.
 async function answerNow() {
