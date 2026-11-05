@@ -1,6 +1,10 @@
 import { html, css, LitElement } from '../../assets/lit-core-2.7.4.min.js';
 import { unifiedPageStyles } from './sharedPageStyles.js';
 
+// Profiles that use the meeting-style form (name / context / about you / goal) instead of the
+// interview résumé form. Each keeps its own values; "Your Name" is shared between them.
+const PROFILE_FORM_PROFILES = ['meeting', 'sales'];
+
 export class AICustomizeView extends LitElement {
     static styles = [
         unifiedPageStyles,
@@ -70,6 +74,7 @@ export class AICustomizeView extends LitElement {
         onProfileChange: { type: Function },
         _intake: { state: true },
         _customInstructions: { state: true },
+        _profileIntake: { state: true },
         _accordionOpen: { state: true },
         _saveBadgeVisible: { state: true },
         _uploadingResume: { state: true },
@@ -90,6 +95,7 @@ export class AICustomizeView extends LitElement {
             achievements: '',
         };
         this._customInstructions = '';
+        this._profileIntake = { yourName: '' };
         this._accordionOpen = false;
         this._saveBadgeVisible = false;
         this._saveTimer = null;
@@ -112,6 +118,8 @@ export class AICustomizeView extends LitElement {
                 achievements: intake.achievements || '',
             };
             this._customInstructions = prefs.customPrompt || '';
+            const profileIntake = prefs.profileIntake && typeof prefs.profileIntake === 'object' ? prefs.profileIntake : {};
+            this._profileIntake = { yourName: '', ...profileIntake };
             this.requestUpdate();
         } catch (error) {
             console.error('Error loading AI customize storage:', error);
@@ -196,6 +204,171 @@ export class AICustomizeView extends LitElement {
         }
     }
 
+    _isMeetingStyle() {
+        return PROFILE_FORM_PROFILES.includes(this.selectedProfile);
+    }
+
+    // Values for one meeting-style profile, with every field defaulted to ''.
+    _getProfileData(profile) {
+        const data = (this._profileIntake && this._profileIntake[profile]) || {};
+        return {
+            meetingContext: data.meetingContext || '',
+            aboutYou: data.aboutYou || '',
+            goal: data.goal || '',
+            customInstructions: data.customInstructions || '',
+        };
+    }
+
+    // Build the customPrompt used for a meeting-style session. Empty sections are left out.
+    _buildProfilePrompt(name, data) {
+        const parts = [];
+        if (name) parts.push(`My Name: ${name} — I am the person on this call; always respond as me, in the first person.`);
+        if (data.meetingContext) parts.push(`Meeting Context:\n${data.meetingContext}`);
+        if (data.aboutYou) parts.push(`About Me & Experience:\n${data.aboutYou}`);
+        if (data.goal) parts.push(`My Goal for This Call:\n${data.goal}\n(Steer responses toward this goal.)`);
+        if (data.customInstructions) parts.push(`Additional Instructions:\n${data.customInstructions}`);
+        return parts.join('\n\n');
+    }
+
+    async _saveProfileField(field, value) {
+        const profile = this.selectedProfile;
+        if (!PROFILE_FORM_PROFILES.includes(profile)) return;
+
+        const updated =
+            field === 'yourName'
+                ? { ...this._profileIntake, yourName: value }
+                : { ...this._profileIntake, [profile]: { ...this._getProfileData(profile), [field]: value } };
+        this._profileIntake = updated;
+
+        // The name is shared, so rebuild the prompt for every meeting-style profile.
+        const prompts = {};
+        for (const p of PROFILE_FORM_PROFILES) {
+            prompts[p] = this._buildProfilePrompt(updated.yourName || '', this._getProfileData(p));
+        }
+
+        try {
+            await phantom.storage.updatePreference('profileIntake', updated);
+            await phantom.storage.updatePreference('profilePrompts', prompts);
+            this._showSaveBadge();
+        } catch (error) {
+            console.error('Error saving profile field:', error);
+        }
+    }
+
+    _renderSaveBadge() {
+        return html`
+            <span class="save-badge ${this._saveBadgeVisible ? 'visible' : ''}">
+                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                Saved
+            </span>
+        `;
+    }
+
+    _renderAccordion(value, onInput, placeholder, helpText) {
+        return html`
+            <div class="accordion-header" @click=${this._toggleAccordion}>
+                <span class="accordion-header-label">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+                    </svg>
+                    Custom Instructions (Power Users)
+                </span>
+                <svg
+                    class="accordion-chevron ${this._accordionOpen ? 'open' : ''}"
+                    xmlns="http://www.w3.org/2000/svg" width="14" height="14"
+                    viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                >
+                    <path d="m6 9 6 6 6-6"/>
+                </svg>
+            </div>
+            <div class="accordion-body ${this._accordionOpen ? 'open' : ''}">
+                <textarea class="control" style="min-height:80px" placeholder=${placeholder} .value=${value} @input=${onInput}></textarea>
+                <div class="form-help">${helpText}</div>
+            </div>
+        `;
+    }
+
+    _renderMeetingForm() {
+        const profile = this.selectedProfile;
+        const isSales = profile === 'sales';
+        const data = this._getProfileData(profile);
+
+        return html`
+            <section class="surface">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
+                    <div class="surface-title">${isSales ? 'Sales Call Setup' : 'Meeting Setup'}</div>
+                    ${this._renderSaveBadge()}
+                </div>
+                <div class="surface-subtitle">
+                    The AI speaks as you, using this context. Saved separately for ${this._getProfileName(profile)}.
+                </div>
+
+                <div class="form-grid">
+                    <!-- Your Name (shared between meeting-style profiles) -->
+                    <div class="form-group">
+                        <label class="form-label">Your Name</label>
+                        <input
+                            type="text"
+                            class="control full-width"
+                            style="width:100%;flex:1"
+                            placeholder="e.g. Adeel Shahzad"
+                            .value=${this._profileIntake.yourName || ''}
+                            @input=${e => this._saveProfileField('yourName', e.target.value)}
+                        />
+                    </div>
+
+                    <!-- Meeting Context -->
+                    <div class="form-group vertical">
+                        <label class="form-label">${isSales ? 'Call Context' : 'Meeting Context'}</label>
+                        <textarea
+                            class="control"
+                            style="min-height:120px"
+                            placeholder=${isSales
+                                ? 'Paste the product, prospect, pricing, likely objections...'
+                                : 'Paste the project / client background, agenda, people on the call...'}
+                            .value=${data.meetingContext}
+                            @input=${e => this._saveProfileField('meetingContext', e.target.value)}
+                        ></textarea>
+                    </div>
+
+                    <!-- About You & Experience -->
+                    <div class="form-group vertical">
+                        <label class="form-label">About You & Experience</label>
+                        <textarea
+                            class="control"
+                            style="min-height:120px"
+                            placeholder="Paste your about / bio and relevant experience..."
+                            .value=${data.aboutYou}
+                            @input=${e => this._saveProfileField('aboutYou', e.target.value)}
+                        ></textarea>
+                    </div>
+
+                    <!-- Goal -->
+                    <div class="form-group vertical">
+                        <label class="form-label">Goal</label>
+                        <textarea
+                            class="control"
+                            style="min-height:70px"
+                            placeholder=${isSales
+                                ? 'e.g. Book a demo for next week; get budget confirmed.'
+                                : 'e.g. Get agreement to start the documentation at $100/hr; confirm NDA.'}
+                            .value=${data.goal}
+                            @input=${e => this._saveProfileField('goal', e.target.value)}
+                        ></textarea>
+                    </div>
+                </div>
+
+                ${this._renderAccordion(
+                    data.customInstructions,
+                    e => this._saveProfileField('customInstructions', e.target.value),
+                    "Raw instructions appended after the context above. For example: 'Keep replies under 3 sentences', 'Never quote a price'...",
+                    `These instructions apply only to ${this._getProfileName(profile)}.`
+                )}
+            </section>
+        `;
+    }
+
     _showSaveBadge() {
         this._saveBadgeVisible = true;
         if (this._saveTimer) clearTimeout(this._saveTimer);
@@ -256,6 +429,15 @@ export class AICustomizeView extends LitElement {
                         </div>
                     </section>
 
+                    ${this._isMeetingStyle() ? this._renderMeetingForm() : this._renderInterviewForm(intake)}
+                </div>
+            </div>
+        `;
+    }
+
+    // Original résumé-style form, used by Job Interview and every non-meeting profile.
+    _renderInterviewForm(intake) {
+        return html`
                     <!-- Context intake form -->
                     <section class="surface">
                         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
@@ -388,8 +570,6 @@ export class AICustomizeView extends LitElement {
                             <div class="form-help">These raw instructions are appended after your structured context above.</div>
                         </div>
                     </section>
-                </div>
-            </div>
         `;
     }
 }

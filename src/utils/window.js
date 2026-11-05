@@ -164,6 +164,7 @@ function getDefaultKeybinds() {
         analyzeScreen: 'Plus',
         answerNow: isMac ? 'Cmd+1' : 'Ctrl+1',
         analyzePrimaryScreen: isMac ? 'Cmd+2' : 'Ctrl+2',
+        discardHeard: isMac ? 'Cmd+3' : 'Ctrl+3',
     };
 }
 
@@ -308,6 +309,16 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
         console.log('Answer now shortcut triggered');
         require('./openai').answerNow().catch(error => console.error('Error answering now:', error));
     }, 'answerNow');
+
+    // Discard heard: drop everything heard since the last answer without sending it (global).
+    registerShortcut(keybinds.discardHeard, () => {
+        console.log('Discard heard shortcut triggered');
+        try {
+            require('./openai').discardHeard();
+        } catch (error) {
+            console.error('Error discarding heard speech:', error);
+        }
+    }, 'discardHeard');
 
     // Analyze main display: grab the primary display (the Mac's first screen) and answer from it.
     registerShortcut(keybinds.analyzePrimaryScreen, () => {

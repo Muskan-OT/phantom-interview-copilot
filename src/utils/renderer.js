@@ -159,12 +159,21 @@ function arrayBufferToBase64(buffer) {
     return btoa(binary);
 }
 
+// Meeting-style profiles have their own context form (AI Context tab); everything else uses the
+// interview résumé prompt. No fallback between them — résumé framing would mislead a meeting.
+function getCustomPromptForProfile(prefs, profile) {
+    if (profile === 'meeting' || profile === 'sales') {
+        return (prefs.profilePrompts && prefs.profilePrompts[profile]) || '';
+    }
+    return prefs.customPrompt || '';
+}
+
 async function initializeGemini(profile = 'interview', language = 'en-US') {
     // Live listening runs on Deepgram; the main process reads the key itself.
     const deepgramKey = await storage.getDeepgramApiKey();
     if (deepgramKey) {
         const prefs = await storage.getPreferences();
-        const success = await ipcRenderer.invoke('initialize-gemini', prefs.customPrompt || '', profile, language);
+        const success = await ipcRenderer.invoke('initialize-gemini', getCustomPromptForProfile(prefs, profile), profile, language);
         if (success) {
             phantom.setStatus('Live');
         } else {
@@ -178,7 +187,7 @@ async function initializeLocal(profile = 'interview') {
     const ollamaHost = prefs.ollamaHost || 'http://127.0.0.1:11434';
     const ollamaModel = prefs.ollamaModel || 'llama3.1';
     const whisperModel = prefs.whisperModel || 'Xenova/whisper-small';
-    const customPrompt = prefs.customPrompt || '';
+    const customPrompt = getCustomPromptForProfile(prefs, profile);
 
     const success = await ipcRenderer.invoke('initialize-local', ollamaHost, ollamaModel, whisperModel, profile, customPrompt);
     if (success) {
@@ -199,7 +208,7 @@ async function initializeCloud(profile = 'interview') {
     }
 
     const prefs = await storage.getPreferences();
-    const success = await ipcRenderer.invoke('initialize-cloud', token, profile, prefs.customPrompt || '');
+    const success = await ipcRenderer.invoke('initialize-cloud', token, profile, getCustomPromptForProfile(prefs, profile));
     if (success) {
         phantom.setStatus('Live');
         return true;

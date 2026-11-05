@@ -308,6 +308,7 @@ export class CustomizeView extends LitElement {
             analyzeScreen: 'Plus',
             answerNow: isMac ? 'Cmd+1' : 'Ctrl+1',
             analyzePrimaryScreen: isMac ? 'Cmd+2' : 'Ctrl+2',
+            discardHeard: isMac ? 'Cmd+3' : 'Ctrl+3',
         };
     }
 
@@ -318,6 +319,11 @@ export class CustomizeView extends LitElement {
                 name: 'Answer Now',
                 description:
                     'Send everything heard since the last answer to the AI — live listening does not answer automatically (works from any app)',
+            },
+            {
+                key: 'discardHeard',
+                name: 'Discard Heard Speech',
+                description: 'Throw away everything heard since the last answer so it is never sent to the AI (works from any app)',
             },
             { key: 'analyzeScreen', name: 'Analyze Screen', description: 'Capture the screen and generate an answer (works from any app)' },
             {

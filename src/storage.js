@@ -32,6 +32,9 @@ const DEFAULT_PREFERENCES = {
     ollamaModel: 'llama3.1',
     whisperModel: 'Xenova/whisper-small',
     contextIntake: {},
+    // Meeting-style profiles (meeting, sales): { yourName, meeting: {...}, sales: {...} } and their built prompts.
+    profileIntake: {},
+    profilePrompts: {},
     answerLength: 'full',
     mobileMirrorEnabled: false,
 };

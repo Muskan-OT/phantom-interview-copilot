@@ -268,7 +268,7 @@ FORMAT:
 
 USER-PROVIDED CONTEXT (résumé, role, tech stack, goals — use this to speak as the candidate):
 -----
-${customPrompt || '(none provided — speak as a Generative AI Engineer specialist, per the identity rule above)'}
+${customPrompt || (profile === 'interview' || !profile ? '(none provided — speak as a Generative AI Engineer specialist, per the identity rule above)' : '(none provided)')}
 -----`;
 }
 
@@ -784,6 +784,8 @@ const DEEPGRAM_UTTERANCE_END_MS = 1000;
 // Deepgram closes idle sockets after ~10s without audio (e.g. while listening is paused).
 const DEEPGRAM_KEEPALIVE_MS = 5000;
 // Keyterm prompting so common interview acronyms aren't misheard (e.g. "RAG" as "a drag").
+// linear16 mono at 24 kHz (must match buildDeepgramUrl) — used to track the audio clock.
+const DEEPGRAM_BYTES_PER_SECOND = 24000 * 2;
 const DEEPGRAM_KEYTERMS = ['RAG', 'LLM', 'GenAI', 'embeddings', 'vector database', 'API', 'SQL', 'AWS', 'Kubernetes', 'CI/CD'];
 
 // English uses the English model (with keyterms); any other language uses Nova-3's
@@ -820,6 +822,10 @@ class DeepgramSession {
         // Set while "answer now" waits for Deepgram to flush; auto-answering is held off meanwhile.
         this.awaitingManual = false;
         this.onFinalize = null;
+        // Seconds of audio sent on this socket — the same clock as Deepgram's word timestamps.
+        this.audioSecondsSent = 0;
+        // Words that started before this audio time were discarded by the user and must not come back.
+        this.discardCutoff = 0;
         this.keepAliveTimer = setInterval(() => {
             if (Date.now() - this.lastAudioAt >= DEEPGRAM_KEEPALIVE_MS) this._sendJson({ type: 'KeepAlive' });
         }, DEEPGRAM_KEEPALIVE_MS);
@@ -834,7 +840,9 @@ class DeepgramSession {
 
     sendAudio(base64Pcm16) {
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-            this.ws.send(Buffer.from(base64Pcm16, 'base64'));
+            const chunk = Buffer.from(base64Pcm16, 'base64');
+            this.ws.send(chunk);
+            this.audioSecondsSent += chunk.length / DEEPGRAM_BYTES_PER_SECOND;
             this.lastAudioAt = Date.now();
         }
     }
@@ -970,11 +978,25 @@ async function initializeDeepgramSession(apiKey, customPrompt = '', profile = 'i
     });
 }
 
+// Transcript of a Deepgram result, minus any words spoken before the user's last discard.
+// A result can straddle the discard point, so filter by each word's start time.
+function transcriptAfterCutoff(message, cutoff) {
+    const alt = message.channel?.alternatives?.[0];
+    const transcript = (alt?.transcript || '').trim();
+    if (!cutoff || typeof message.start !== 'number' || message.start >= cutoff) return transcript;
+    const words = Array.isArray(alt?.words) ? alt.words : [];
+    return words
+        .filter(w => typeof w.start === 'number' && w.start >= cutoff)
+        .map(w => w.punctuated_word || w.word || '')
+        .join(' ')
+        .trim();
+}
+
 function handleDeepgramMessage(message, session) {
     switch (message.type) {
         // Interim results are revised until is_final; speech_final marks the end of the utterance.
         case 'Results': {
-            const text = (message.channel?.alternatives?.[0]?.transcript || '').trim();
+            const text = transcriptAfterCutoff(message, session.discardCutoff);
             if (!message.is_final) {
                 session.interimText = text;
                 if (text) sendToRenderer('update-status', 'Hearing question...');
@@ -1109,6 +1131,27 @@ async function answerNow() {
     }
     console.log('[AnswerNow] Answering:', question.substring(0, 80));
     generateAnswer(question);
+}
+
+// "Discard heard" hotkey — throws away everything heard since the last answer so the next
+// Answer Now only sends speech from after this point. Doesn't stop an answer already streaming.
+function discardHeard() {
+    const session = global.geminiSessionRef && global.geminiSessionRef.current;
+    if (pendingTimer) {
+        clearTimeout(pendingTimer);
+        pendingTimer = null;
+    }
+    pendingQuestion = '';
+    if (!session || !(session instanceof DeepgramSession)) {
+        sendToRenderer('update-status', 'Discard: no live session');
+        return;
+    }
+    const dropped = [...session.finalSegments, session.interimText].filter(Boolean).join(' ');
+    // Any word that started before now is dropped, even if Deepgram finalizes it a moment later.
+    session.discardCutoff = session.audioSecondsSent;
+    session.resetUtterance();
+    console.log('[Discard] Dropped heard speech:', dropped.substring(0, 80) || '(nothing)');
+    sendToRenderer('update-status', 'Cleared — listening fresh');
 }
 
 async function attemptReconnect() {
@@ -1490,6 +1533,7 @@ module.exports = {
     getCurrentSessionData,
     generateAnswer,
     answerNow,
+    discardHeard,
     generateSessionDebrief,
     killExistingSystemAudioDump,
     startMacOSAudioCapture,
