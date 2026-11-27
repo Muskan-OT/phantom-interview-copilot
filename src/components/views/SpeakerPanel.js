@@ -7,6 +7,8 @@ import { html, css, LitElement } from '../../assets/lit-core-2.7.4.min.js';
 // Lit's normal (escaping) bindings — never innerHTML / unsafeHTML.
 
 const SIDE_TEXT = { me: 'ME', team: 'TEAM', client: 'CLIENT', unknown: 'UNKNOWN' };
+// The default speaker-panel shortcut, per platform.
+const PANEL_SHORTCUT = /Mac/i.test(navigator.platform || '') ? 'Cmd+4' : 'Ctrl+4';
 
 function sideOf(participant) {
     if (!participant) return 'unknown';
@@ -17,6 +19,7 @@ function sideOf(participant) {
 export class SpeakerPanel extends LitElement {
     static properties = {
         _open: { state: true },
+        _connection: { state: true },
         _state: { state: true },
         _swapFrom: { state: true },
         _error: { state: true },
@@ -46,6 +49,30 @@ export class SpeakerPanel extends LitElement {
             color: var(--text-secondary);
             cursor: pointer;
             text-align: left;
+        }
+        .bar-row {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .bar-row .bar {
+            flex: 1;
+            width: auto;
+        }
+        .conn {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px var(--space-md);
+        }
+        .conn-text {
+            color: var(--danger);
+            font-size: var(--font-size-xs);
+            font-weight: var(--font-weight-semibold);
+        }
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: default;
         }
         .bar:hover {
             color: var(--text-primary);
@@ -229,6 +256,7 @@ export class SpeakerPanel extends LitElement {
     constructor() {
         super();
         this._open = false;
+        this._connection = { state: 'connected' };
         this._state = { epoch: 0, participants: [], voices: [], resetNotice: false, previousEpochNames: [] };
         this._swapFrom = null;
         this._error = '';
@@ -246,14 +274,22 @@ export class SpeakerPanel extends LitElement {
         this._onUpdate = (event, state) => this._setState(state);
         this._onOpen = (event, state) => {
             this._setState(state);
-            this._open = true;
+            this._setOpen(true);
             this.updateComplete.then(() => this._focusFirstUnassigned());
+        };
+        this._onConnection = (event, connection) => {
+            if (connection && typeof connection === 'object') this._connection = connection;
         };
         this._ipc.on('team:speakers-updated', this._onUpdate);
         this._ipc.on('team:open-panel', this._onOpen);
+        this._ipc.on('team:connection', this._onConnection);
         this._ipc
             .invoke('team:get-state')
-            .then(result => result && result.success && this._setState(result.data))
+            .then(result => {
+                if (!result || !result.success) return;
+                this._setState(result.data);
+                if (result.data.connection) this._connection = result.data.connection;
+            })
             .catch(() => {});
     }
 
@@ -262,7 +298,16 @@ export class SpeakerPanel extends LitElement {
         if (this._ipc) {
             this._ipc.removeListener('team:speakers-updated', this._onUpdate);
             this._ipc.removeListener('team:open-panel', this._onOpen);
+            this._ipc.removeListener('team:connection', this._onConnection);
+            // Leaving the session view closes the panel, so click-through goes back to what it was.
+            if (this._open) this._ipc.send('team:panel-closed');
         }
+    }
+
+    // Main turns click-through off when Cmd+4 opens the panel; it restores it when told the panel closed.
+    _setOpen(open) {
+        if (this._open && !open && this._ipc) this._ipc.send('team:panel-closed');
+        this._open = open;
     }
 
     _setState(state) {
@@ -270,7 +315,7 @@ export class SpeakerPanel extends LitElement {
         // A reconnect makes every key from the old epoch invalid, including a pending swap.
         if (state.epoch !== this._state.epoch) this._swapFrom = null;
         this._state = state;
-        if (state.resetNotice) this._open = true;
+        if (state.resetNotice) this._setOpen(true);
     }
 
     _focusFirstUnassigned() {
@@ -392,19 +437,42 @@ export class SpeakerPanel extends LitElement {
         `;
     }
 
+    // Shown while the live connection is down: countdown / attempt, and "Reconnect now".
+    _renderConnection() {
+        const c = this._connection || {};
+        if (!c.state || c.state === 'connected' || c.state === 'closed') return '';
+        const text =
+            c.state === 'waiting'
+                ? `Disconnected — retry in ${c.secondsLeft}s`
+                : c.state === 'connecting'
+                  ? `Reconnecting (attempt ${c.attempt})…`
+                  : 'Disconnected — stopped retrying';
+        return html`
+            <div class="conn" role="status">
+                <span class="conn-text">${text}</span>
+                <button class="btn primary" ?disabled=${c.state === 'connecting'} @click=${() => this._invoke('team:reconnect-now')}>
+                    Reconnect now
+                </button>
+            </div>
+        `;
+    }
+
     render() {
         const { voices, participants } = this._state;
         const unknown = voices.filter(v => !v.participantId).length;
         const named = participants.filter(p => p.name).length;
 
         return html`
-            <button class="bar" @click=${() => (this._open = !this._open)} aria-expanded=${this._open ? 'true' : 'false'}>
-                <span class="bar-title">Speakers</span>
-                <span>${voices.length} voice${voices.length === 1 ? '' : 's'}</span>
-                ${unknown ? html`<span class="bar-unknown">${unknown} unknown</span>` : ''}
-                ${this._state.resetNotice ? html`<span class="bar-unknown">reset, reassign</span>` : ''}
-                <span class="bar-hint">${this._open ? 'Hide' : 'Show'} (Cmd+4)</span>
-            </button>
+            <div class="bar-row">
+                <button class="bar" @click=${() => this._setOpen(!this._open)} aria-expanded=${this._open ? 'true' : 'false'}>
+                    <span class="bar-title">Speakers</span>
+                    <span>${voices.length} voice${voices.length === 1 ? '' : 's'}</span>
+                    ${unknown ? html`<span class="bar-unknown">${unknown} unknown</span>` : ''}
+                    ${this._state.resetNotice ? html`<span class="bar-unknown">reset, reassign</span>` : ''}
+                    <span class="bar-hint">${this._open ? 'Hide' : 'Show'} (${PANEL_SHORTCUT})</span>
+                </button>
+                ${this._renderConnection()}
+            </div>
             ${
                 this._open
                     ? html`<div class="body">

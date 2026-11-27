@@ -15,10 +15,13 @@ const { handleRendererEvent: handleMirrorEvent } = require('./mobileMirror');
 const { StereoMixer, LabeledTranscript, MIC_CHANNEL, CALL_CHANNEL } = require('./teamAudio');
 const { SpeakerRegistry, parseVoiceKey } = require('./speakerRegistry');
 const { normalizeParticipants, parseLegacyParticipants } = require('./teamParticipants');
+const { ReconnectPlan } = require('./reconnectPlan');
 
 // Team Client Meeting: which detected voice is which participant (see speakerRegistry.js).
 // Only used by the team profile; every other profile ignores it.
 const teamRegistry = new SpeakerRegistry();
+// Default speaker-panel shortcut as shown in status messages.
+const SPEAKER_PANEL_KEY = process.platform === 'darwin' ? 'Cmd+4' : 'Ctrl+4';
 
 // "Mini" OpenAI model, as requested. Speech-to-text is handled by Deepgram (see below);
 // answers are written by a capable mini chat model so they are complete, correct, and competitive.
@@ -1028,8 +1031,10 @@ async function initializeDeepgramSession(apiKey, customPrompt = '', profile = 'i
     if (multichannel) {
         console.log('Deepgram: two-channel mode (mic + call, both diarized) for profile', profile);
         if (!isReconnect) {
+            cancelTeamReconnect();
             teamRegistry.startSession();
             loadTeamParticipants();
+            setTeamConnection({ state: 'connected' });
         }
     }
 
@@ -1039,6 +1044,8 @@ async function initializeDeepgramSession(apiKey, customPrompt = '', profile = 'i
             headers: {
                 Authorization: `Token ${apiKey}`,
             },
+            // Team reconnect attempts must fail rather than hang, so the backoff loop keeps going.
+            ...(multichannel && isReconnect ? { handshakeTimeout: 10000 } : {}),
         });
 
         const session = new DeepgramSession(ws, { multichannel });
@@ -1049,7 +1056,7 @@ async function initializeDeepgramSession(apiKey, customPrompt = '', profile = 'i
             if (multichannel && isReconnect) teamRegistry.onReconnect();
             sendToRenderer(
                 'update-status',
-                multichannel && isReconnect ? 'Reconnected — speakers reset, reassign them (Cmd+4)' : 'Live session connected'
+                multichannel && isReconnect ? `Reconnected — speakers reset, reassign them (${SPEAKER_PANEL_KEY})` : 'Live session connected'
             );
             isInitializingSession = false;
             if (!isReconnect) sendToRenderer('session-initializing', false);
@@ -1097,6 +1104,13 @@ async function initializeDeepgramSession(apiKey, customPrompt = '', profile = 'i
             if (isUserClosing) {
                 isUserClosing = false;
                 sendToRenderer('update-status', 'Session closed');
+                return;
+            }
+            // Team profile has its own reconnect loop (backoff for up to 2 minutes + "Reconnect now").
+            // Only the live session's close matters; failed reconnect attempts close too and are
+            // handled by the loop itself.
+            if (multichannel) {
+                if (global.geminiSessionRef && global.geminiSessionRef.current === session) handleTeamDisconnect();
                 return;
             }
             if (transcriptionNonRetryable) {
@@ -1392,7 +1406,8 @@ function maybeSuggestAssignments(session) {
         .then(pairs => {
             if (teamRegistry.epoch !== epoch) return; // reconnected meanwhile — the keys are stale
             const count = teamRegistry.setSuggestions(pairs);
-            if (count) sendToRenderer('update-status', `Speaker suggestions ready (${count}) — confirm them in the speaker panel (Cmd+4)`);
+            if (count)
+                sendToRenderer('update-status', `Speaker suggestions ready (${count}) — confirm them in the speaker panel (${SPEAKER_PANEL_KEY})`);
         })
         .catch(error => console.error('Speaker suggestion error:', error.message));
 }
@@ -1426,6 +1441,127 @@ async function requestAssignmentSuggestions(apiKey, participants, transcript) {
     return Array.isArray(parsed.suggestions) ? parsed.suggestions : [];
 }
 
+// ============ Team reconnect (backoff + "Reconnect now") ============
+
+let teamReconnect = null; // { plan, timer, ticker, attempting } while a reconnect loop runs
+let teamConnection = { state: 'connected' }; // connected | waiting | connecting | gave-up | closed
+
+function setTeamConnection(connection) {
+    teamConnection = connection;
+    sendTeamEvent('team:connection', teamConnection);
+}
+
+function cancelTeamReconnect() {
+    if (!teamReconnect) return;
+    clearTimeout(teamReconnect.timer);
+    clearInterval(teamReconnect.ticker);
+    teamReconnect = null;
+}
+
+// The live Team session dropped (not closed by the user).
+function handleTeamDisconnect() {
+    if (!sessionParams) return;
+    pendingQuestion = '';
+    if (transcriptionNonRetryable) {
+        const reason = transcriptionNonRetryable;
+        transcriptionNonRetryable = null;
+        teamGiveUp(`Live listening unavailable (Deepgram): ${reason}`);
+        return;
+    }
+    startTeamReconnect();
+}
+
+function startTeamReconnect({ immediate = false } = {}) {
+    cancelTeamReconnect();
+    teamReconnect = { plan: new ReconnectPlan(), timer: null, ticker: null, attempting: false };
+    scheduleTeamAttempt(immediate);
+}
+
+function scheduleTeamAttempt(immediate) {
+    const r = teamReconnect;
+    if (!r) return;
+    const step = r.plan.next();
+    if (!step) {
+        teamGiveUp("Couldn't reconnect for 2 minutes — press Reconnect now");
+        return;
+    }
+    const delay = immediate ? 0 : step.delayMs;
+    const fireAt = Date.now() + delay;
+    const tick = () => {
+        const secondsLeft = Math.max(0, Math.ceil((fireAt - Date.now()) / 1000));
+        sendToRenderer('update-status', `Disconnected — reconnecting in ${secondsLeft}s (attempt ${step.attempt})`);
+        setTeamConnection({ state: 'waiting', attempt: step.attempt, secondsLeft });
+    };
+    if (delay > 0) {
+        tick();
+        r.ticker = setInterval(tick, 1000);
+    }
+    r.timer = setTimeout(() => runTeamAttempt(r, step.attempt), delay);
+}
+
+async function runTeamAttempt(r, attempt) {
+    if (teamReconnect !== r) return;
+    clearInterval(r.ticker);
+    r.ticker = null;
+    r.attempting = true;
+    console.log(`Team reconnect attempt ${attempt}`);
+    sendToRenderer('update-status', `Reconnecting... (attempt ${attempt})`);
+    setTeamConnection({ state: 'connecting', attempt });
+
+    let session = null;
+    try {
+        // Re-read the key so a key fixed during the outage is picked up.
+        sessionParams.apiKey = getDeepgramApiKey() || sessionParams.apiKey;
+        session = await initializeDeepgramSession(
+            sessionParams.apiKey,
+            sessionParams.customPrompt,
+            sessionParams.profile,
+            sessionParams.language,
+            true
+        );
+    } catch (error) {
+        console.error(`Team reconnect attempt ${attempt} failed:`, error);
+    }
+    r.attempting = false;
+
+    if (teamReconnect !== r) {
+        // Cancelled meanwhile (session closed by the user): don't keep a connection nobody wants.
+        if (session) session.close();
+        return;
+    }
+    if (session && global.geminiSessionRef) {
+        teamReconnect = null;
+        global.geminiSessionRef.current = session;
+        sendToRenderer('update-status', `Reconnected — speakers reset, reassign them (${SPEAKER_PANEL_KEY})`);
+        setTeamConnection({ state: 'connected' });
+        return;
+    }
+    if (transcriptionNonRetryable) {
+        const reason = transcriptionNonRetryable;
+        transcriptionNonRetryable = null;
+        teamGiveUp(`Live listening unavailable (Deepgram): ${reason}`);
+        return;
+    }
+    scheduleTeamAttempt(false);
+}
+
+// Stops retrying but keeps the session parameters, so "Reconnect now" can still start it again.
+function teamGiveUp(message) {
+    cancelTeamReconnect();
+    sendToRenderer('update-status', message);
+    setTeamConnection({ state: 'gave-up', message });
+}
+
+// "Reconnect now" button: tries immediately and restarts the 2-minute window. Works after giving up.
+function teamReconnectNow() {
+    if (!sessionParams || !isMultichannelProfile(sessionParams.profile)) return { success: false, error: 'No Team session to reconnect' };
+    if (teamReconnect && teamReconnect.attempting) return { success: false, error: 'Already reconnecting' };
+    const current = global.geminiSessionRef && global.geminiSessionRef.current;
+    if (!teamReconnect && current && current.ws && current.ws.readyState === WebSocket.OPEN) return { success: false, error: 'Already connected' };
+    startTeamReconnect({ immediate: true });
+    return { success: true };
+}
+
 async function attemptReconnect() {
     reconnectAttempts++;
     console.log(`Reconnection attempt ${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}`);
@@ -1446,7 +1582,10 @@ async function attemptReconnect() {
         if (session && global.geminiSessionRef) {
             global.geminiSessionRef.current = session;
             // Conversation context is preserved in chatHistory across reconnects.
-            sendToRenderer('update-status', session.labeled ? 'Reconnected — speakers reset, reassign them (Cmd+4)' : 'Reconnected! Listening...');
+            sendToRenderer(
+                'update-status',
+                session.labeled ? `Reconnected — speakers reset, reassign them (${SPEAKER_PANEL_KEY})` : 'Reconnected! Listening...'
+            );
             return true;
         }
     } catch (error) {
@@ -1685,6 +1824,10 @@ function setupGeminiIpcHandlers(sessionRef) {
         try {
             stopMacOSAudioCapture();
             isUserClosing = true;
+            if (teamReconnect || teamConnection.state !== 'connected') {
+                cancelTeamReconnect();
+                setTeamConnection({ state: 'closed' });
+            }
             sessionParams = null;
             if (sessionRef.current) {
                 sessionRef.current.close();
@@ -1793,7 +1936,9 @@ function setupGeminiIpcHandlers(sessionRef) {
     const validKey = key => typeof key === 'string' && key.length <= 32 && !!parseVoiceKey(key);
     const validId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
-    ipcMain.handle('team:get-state', async () => ({ success: true, data: teamRegistry.getState() }));
+    ipcMain.handle('team:get-state', async () => ({ success: true, data: { ...teamRegistry.getState(), connection: teamConnection } }));
+
+    ipcMain.handle('team:reconnect-now', async () => teamReconnectNow());
 
     ipcMain.handle('team:assign', async (event, voiceKey, participantId) => {
         if (!validKey(voiceKey) || !validId(participantId)) return { success: false, error: 'Invalid voice or participant' };

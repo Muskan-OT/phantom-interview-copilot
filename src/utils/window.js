@@ -3,6 +3,17 @@ const path = require('node:path');
 const storage = require('../storage');
 
 let mouseEventsIgnored = false;
+// Team speaker panel: click-through is turned off while Cmd+4 has the panel open (see panelClickThrough.js).
+const { PanelClickThrough } = require('./panelClickThrough');
+const panelClickThrough = new PanelClickThrough();
+
+function applyClickThrough(mainWindow, ignored) {
+    if (mainWindow.isDestroyed() || ignored === mouseEventsIgnored) return;
+    mouseEventsIgnored = ignored;
+    if (ignored) mainWindow.setIgnoreMouseEvents(true, { forward: true });
+    else mainWindow.setIgnoreMouseEvents(false);
+    mainWindow.webContents.send('click-through-toggled', mouseEventsIgnored);
+}
 // Bounds to return to when un-maximizing; null while not maximized.
 let restoreBounds = null;
 
@@ -233,6 +244,7 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
 
     // Register toggle click-through shortcut
     registerShortcut(keybinds.toggleClickThrough, () => {
+        panelClickThrough.onUserToggle();
         mouseEventsIgnored = !mouseEventsIgnored;
         if (mouseEventsIgnored) {
             mainWindow.setIgnoreMouseEvents(true, { forward: true });
@@ -326,8 +338,9 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
     registerShortcut(keybinds.markTeammate, () => {
         console.log('Speaker panel shortcut triggered');
         try {
-            if (require('./openai').openSpeakerPanel() && (!mainWindow.isVisible() || mainWindow.isMinimized())) {
-                showOnCurrentSpace(mainWindow);
+            if (require('./openai').openSpeakerPanel()) {
+                if (!mainWindow.isVisible() || mainWindow.isMinimized()) showOnCurrentSpace(mainWindow);
+                applyClickThrough(mainWindow, panelClickThrough.onPanelOpen(mouseEventsIgnored));
             }
         } catch (error) {
             console.error('Error opening speaker panel:', error);
@@ -372,6 +385,11 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
 }
 
 function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
+    // Team speaker panel closed: restore the click-through state from before Cmd+4 opened it.
+    ipcMain.on('team:panel-closed', () => {
+        applyClickThrough(mainWindow, panelClickThrough.onPanelClose(mouseEventsIgnored));
+    });
+
     ipcMain.on('view-changed', (event, view) => {
         if (!mainWindow.isDestroyed()) {
             if (view !== 'assistant') {

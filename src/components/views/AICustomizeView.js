@@ -466,7 +466,7 @@ export class AICustomizeView extends LitElement {
                     : ''}
                 <div class="form-help">
                     Your microphone is captured on its own channel, and voices on both the mic and the call are told apart automatically.
-                    During the call, press Cmd+4 to open the speaker panel and assign each voice to a person here.
+                    During the call, press ${/Mac/i.test(navigator.platform || '') ? 'Cmd+4' : 'Ctrl+4'} to open the speaker panel and assign each voice to a person here.
                     Until you do, a voice reaches the AI as UNKNOWN. Wear headphones so the call audio doesn't leak into your mic.
                 </div>
             </div>
