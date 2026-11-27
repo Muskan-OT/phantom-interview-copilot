@@ -303,6 +303,9 @@ export class AICustomizeView extends LitElement {
             aboutYou: data.aboutYou || '',
             goal: data.goal || '',
             customInstructions: data.customInstructions || '',
+            // Team only: company names (also used as Deepgram key terms).
+            myCompany: data.myCompany || '',
+            clientCompany: data.clientCompany || '',
             // Team only: structured rows (see teamParticipants.js) and lines the migration couldn't read.
             participants: Array.isArray(data.participants) ? data.participants : data.participants || '',
             participantsUnparsed: Array.isArray(data.participantsUnparsed) ? data.participantsUnparsed : [],
@@ -315,6 +318,8 @@ export class AICustomizeView extends LitElement {
         const parts = [];
         if (name) parts.push(`My Name: ${name} — I am the person on this call; always respond as me, in the first person.`);
         if (data.yourRole) parts.push(`My Role in This Meeting:\n${data.yourRole}`);
+        if (data.myCompany) parts.push(`My Company: ${data.myCompany}`);
+        if (data.clientCompany) parts.push(`Client Company: ${data.clientCompany}`);
         // Team participants are not added here: the main process injects them as a structured block.
         if (data.meetingContext) parts.push(`Meeting Context:\n${data.meetingContext}`);
         if (data.aboutYou) parts.push(`About Me & Experience:\n${data.aboutYou}`);
@@ -404,6 +409,30 @@ export class AICustomizeView extends LitElement {
                         : 'Only the call audio is captured; your microphone is never opened. The answers you read out count as what you said: each one goes into the transcript as your line on the next Answer Now, unless you press Discard before speaking.'}
                     Takes effect when the next session starts.
                 </div>
+            </div>
+
+            <!-- Company names: context for the AI, and key terms so live transcription spells them right -->
+            <div class="form-group">
+                <label class="form-label">My Company</label>
+                <input
+                    type="text"
+                    class="control full-width"
+                    style="width:100%;flex:1"
+                    placeholder="e.g. your agency or company name"
+                    .value=${data.myCompany}
+                    @input=${e => this._saveProfileField('myCompany', e.target.value)}
+                />
+            </div>
+            <div class="form-group">
+                <label class="form-label">Client Company</label>
+                <input
+                    type="text"
+                    class="control full-width"
+                    style="width:100%;flex:1"
+                    placeholder="e.g. the client's business name"
+                    .value=${data.clientCompany}
+                    @input=${e => this._saveProfileField('clientCompany', e.target.value)}
+                />
             </div>
 
             <!-- Your Role -->

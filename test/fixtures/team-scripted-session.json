@@ -1,0 +1,784 @@
+{
+    "description": "Real Team Client Meeting test in scripted mode (My mic off), session 1795779835681. Each turn: the labelled transcript sent to the model, the answer, and the raw voice-keyed segments (voiceKey \"me\" = an answer inserted as the user ME line).",
+    "profile": "team",
+    "participants": [
+        {
+            "id": "p-7e02f2bf",
+            "name": "zaryab",
+            "side": "team",
+            "role": "ai engineer",
+            "isMe": true
+        },
+        {
+            "id": "p-3411718b",
+            "name": "areesha",
+            "side": "client",
+            "role": "client",
+            "isMe": false
+        },
+        {
+            "id": "p-32d1ed6d",
+            "name": "abdullah",
+            "side": "team",
+            "role": "ceo",
+            "isMe": false
+        }
+    ],
+    "turns": [
+        {
+            "timestamp": 1795779897097,
+            "transcription": "[abdullah | TEAM | ceo]: So hi, Asia. I'm Abdullah. I'm CEO of Hybrid Media Works. And right here with me is who is my CTO. And could you briefly introduce your business and tell us tell us about yourself, like, what you guys do and what do you want from us?\n[areesha | CLIENT | client]: Hi, sir. How are you? I'm fine. Nice to meet you, sir. Actually, I run multiple salons and right now, we manage everything manually. Each salon has its own records, appointment staff, and customer details. So I want to bring everything together on one platform. So I can manage all my salons from one place.",
+            "ai_response": "Hi Areesha, nice to meet you. Bringing all your salons onto one platform makes total sense, especially to streamline appointments, staff, and customer data. I’d love to understand what key features you need most and any pain points you face with manual management, so we can tailor a solution that truly simplifies your operations. What would you say is your biggest challenge right now?",
+            "segments": [
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 8.309999,
+                    "text": "So hi, Asia. I'm Abdullah. I'm CEO of Hybrid Media Works."
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 12.639999,
+                    "text": "And right here with me is who is my CTO."
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 16.779999,
+                    "text": "And could you briefly introduce your business and tell us"
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 20.5,
+                    "text": "tell us about yourself, like, what you guys do and"
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 24.44,
+                    "text": "what do you want from us?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 26.04,
+                    "text": "Hi, sir. How are you?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 28.07,
+                    "text": "I'm fine."
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 35.010002,
+                    "text": "Nice to meet you, sir."
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 37.43,
+                    "text": "Actually, I run multiple salons"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 40.320004,
+                    "text": "and right now, we manage everything manually."
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 43.26,
+                    "text": "Each salon has its own records, appointment staff, and customer details."
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 48.71,
+                    "text": "So I want to bring everything together on one platform."
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 52.42,
+                    "text": "So I can manage all my salons from one place."
+                }
+            ]
+        },
+        {
+            "timestamp": 1795779949319,
+            "transcription": "[abdullah | TEAM | ceo]: Okay. So\n[zaryab | ME | ai engineer]: Hi Areesha, nice to meet you. Bringing all your salons onto one platform makes total sense, especially to streamline appointments, staff, and customer data. I’d love to understand what key features you need most and any pain points you face with manual management, so we can tailor a solution that truly simplifies your operations. What would you say is your biggest challenge right now?\n[areesha | CLIENT | client]: Yes. I will explain you more. Like, I want a system to help him manage appointments, customer records, staff schedules, payments, and daily business activities. I also want my staff to use the system easily without needing too much technical knowledge, and I want to see how each salon is performing, check its daily sales, and manage everything remotely. Even when I'm not at the",
+            "ai_response": "I understand, Areesha. We can build a user-friendly system that covers appointments, customer and staff management, payments, and daily operations. For remote monitoring, we’ll include real-time performance dashboards for each salon’s sales and activities. Making it simple for your staff to use without technical training will be a top priority. Is there any specific device or platform your team prefers to use?",
+            "segments": [
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 56.34,
+                    "text": "Okay. So"
+                },
+                {
+                    "voiceKey": "me",
+                    "start": 59.30000000000057,
+                    "text": "Hi Areesha, nice to meet you. Bringing all your salons onto one platform makes total sense, especially to streamline appointments, staff, and customer data. I’d love to understand what key features you need most and any pain points you face with manual management, so we can tailor a solution that truly simplifies your operations. What would you say is your biggest challenge right now?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 84.42,
+                    "text": "Yes. I will explain you more."
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 86.44,
+                    "text": "Like, I want a system to help him manage appointments, customer records,"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 90.96,
+                    "text": "staff schedules, payments, and daily business activities."
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 95.18,
+                    "text": "I also want my staff to use the system easily without needing too much"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 99.310005,
+                    "text": "technical knowledge, and I want to see how each salon is"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 103.39,
+                    "text": "performing, check its daily sales, and manage everything remotely."
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 107.46,
+                    "text": "Even when I'm not at the"
+                }
+            ]
+        },
+        {
+            "timestamp": 1795779992417,
+            "transcription": "[areesha | CLIENT | client]: So my\n[zaryab | ME | ai engineer]: I understand, Areesha. We can build a user-friendly system that covers appointments, customer and staff management, payments, and daily operations. For remote monitoring, we’ll include real-time performance dashboards for each salon’s sales and activities. Making it simple for your staff to use without technical training will be a top priority. Is there any specific device or platform your team prefers to use?\n[areesha | CLIENT | client]: No, sir. That's up to you. Basically, my main goal is to save time, reduce my manual work and make the whole business easier to manage.\n[abdullah | TEAM | ceo]: So how are you currently hiring this program?",
+            "ai_response": "Right now, Areesha, since you’re managing everything manually, we’d focus on automating the most time-consuming tasks like appointment booking and payment tracking first. That will immediately reduce your workload. Then we can layer in staff scheduling and performance reports to make management easier. Would you be open to starting with a simple MVP and adding features as we go?",
+            "segments": [
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 109.810005,
+                    "text": "So my"
+                },
+                {
+                    "voiceKey": "me",
+                    "start": 111.49999999999794,
+                    "text": "I understand, Areesha. We can build a user-friendly system that covers appointments, customer and staff management, payments, and daily operations. For remote monitoring, we’ll include real-time performance dashboards for each salon’s sales and activities. Making it simple for your staff to use without technical training will be a top priority. Is there any specific device or platform your team prefers to use?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 138.51001,
+                    "text": "No, sir. That's up to you. Basically,"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 140.5,
+                    "text": "my main goal is to save time, reduce my manual work"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 143.74,
+                    "text": "and make the whole business easier to manage."
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 148.25,
+                    "text": "So how are you currently hiring this program?"
+                }
+            ]
+        },
+        {
+            "timestamp": 1795780029838,
+            "transcription": "[areesha | CLIENT | client]: I am here to take your help. I want to know what\n[zaryab | ME | ai engineer]: Right now, Areesha, since you’re managing everything manually, we’d focus on automating the most time-consuming tasks like appointment booking and payment tracking first. That will immediately reduce your workload. Then we can layer in staff scheduling and performance reports to make management easier. Would you be open to starting with a simple MVP and adding features as we go?\n[areesha | CLIENT | client]: kind of system you can build for me, how it will work. And how much time and money it will take.\n[abdullah | TEAM | ceo]: Okay. Understandable. So how are you managing your business Like, what are the medium you do right now?\n[areesha | CLIENT | client]: We are using the register and pen to write all the records.\n[abdullah | TEAM | ceo]: Okay. So how much time or money does this problem cost your business?\n[areesha | CLIENT | client]: It cost a lot of time but not that much of money. So we have not money problem, and We just want to we just want to",
+            "ai_response": "Thanks for sharing, Areesha. We can build a web and mobile-friendly system that digitizes your current manual records into appointments, payments, and staff schedules, with easy interfaces for your team. Time-wise, a basic version could be ready in a few months, but exact estimates depend on final features. Since budget isn’t a big concern, we’ll focus on delivering real value and ease of use. Would you like us to prepare a detailed proposal with timelines and costs next?",
+            "segments": [
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 152.9,
+                    "text": "I am here to take your help. I want to know what"
+                },
+                {
+                    "voiceKey": "me",
+                    "start": 154.5999999999955,
+                    "text": "Right now, Areesha, since you’re managing everything manually, we’d focus on automating the most time-consuming tasks like appointment booking and payment tracking first. That will immediately reduce your workload. Then we can layer in staff scheduling and performance reports to make management easier. Would you be open to starting with a simple MVP and adding features as we go?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 155.88,
+                    "text": "kind of system you can build for me, how it will work."
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 159.06,
+                    "text": "And how much time and money it will take."
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 161.37999,
+                    "text": "Okay. Understandable. So how are you managing your business"
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 163.87,
+                    "text": "Like, what are the medium you do right now?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 166.51999,
+                    "text": "We are using the register and pen to write all the records."
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 172.37,
+                    "text": "Okay. So how much time or money does this problem cost your business?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 177.29001,
+                    "text": "It cost a lot of time"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 180.01,
+                    "text": "but not that much of money. So we have not money problem, and"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 184.38,
+                    "text": "We just want to we just want to"
+                }
+            ]
+        },
+        {
+            "timestamp": 1795780073085,
+            "transcription": "[areesha | CLIENT | client]: like, we don't want to consume much of the time.\n[zaryab | ME | ai engineer]: Thanks for sharing, Areesha. We can build a web and mobile-friendly system that digitizes your current manual records into appointments, payments, and staff schedules, with easy interfaces for your team. Time-wise, a basic version could be ready in a few months, but exact estimates depend on final features. Since budget isn’t a big concern, we’ll focus on delivering real value and ease of use. Would you like us to prepare a detailed proposal with timelines and costs next?\n[areesha | CLIENT | client]: Okay.\n[abdullah | TEAM | ceo]: We can force behind seeking a solution for this. Like, happens if it's problem anyway also?\n[areesha | CLIENT | client]: Can you repeat, sir?\n[abdullah | TEAM | ceo]: So what is the main driving behind seeing the solution for this problem? Can you tell me how what happens if this problem remains unsolved?\n[areesha | CLIENT | client]: Sir, actually, there is a lot of manual work. Due to which I have to, like, I have to hire many more employees. You know? And, I have to reduce the time I spend here. I want to manage it remotely. And I want to make my business easier to manage.",
+            "ai_response": "That makes sense, Areesha. Without a system, you’re spending extra time and money on staff and manual tasks, which limits your ability to scale and manage remotely. By automating core operations, we can save you time, reduce your staffing needs, and give you control from anywhere. This will make your business more efficient and less dependent on being physically present. Does that match your priorities?",
+            "segments": [
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 190.54,
+                    "text": "like, we don't want to consume much of the time."
+                },
+                {
+                    "voiceKey": "me",
+                    "start": 191.99999999999338,
+                    "text": "Thanks for sharing, Areesha. We can build a web and mobile-friendly system that digitizes your current manual records into appointments, payments, and staff schedules, with easy interfaces for your team. Time-wise, a basic version could be ready in a few months, but exact estimates depend on final features. Since budget isn’t a big concern, we’ll focus on delivering real value and ease of use. Would you like us to prepare a detailed proposal with timelines and costs next?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 194.84,
+                    "text": "Okay."
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 196.2,
+                    "text": "We can force behind seeking a solution for this. Like,"
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 199.36,
+                    "text": "happens if it's problem anyway also?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 202.48,
+                    "text": "Can you repeat, sir?"
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 204,
+                    "text": "So what is the main driving"
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 205.76001,
+                    "text": "behind seeing the solution for this problem? Can you tell me how"
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 209.57,
+                    "text": "what happens if this problem remains unsolved?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 213.12,
+                    "text": "Sir, actually, there is a lot of manual work."
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 216.86,
+                    "text": "Due to which I have to, like, I have to hire"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 220.57,
+                    "text": "many more employees. You know? And,"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 223.71,
+                    "text": "I have to reduce the time I spend here. I want to manage it remotely."
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 229.04999,
+                    "text": "And I want to make my business easier to manage."
+                }
+            ]
+        },
+        {
+            "timestamp": 1795780076330,
+            "transcription": "[abdullah | TEAM | ceo]: So you want to reduce your human resource to cut off prices?\n[zaryab | ME | ai engineer]: That makes sense, Areesha. Without a system, you’re spending extra time and money on staff and manual tasks, which limits your ability to scale and manage remotely. By automating core operations, we can save you time, reduce your staffing needs, and give you control from anywhere. This will make your business more efficient and less dependent on being physically present. Does that match your priorities?\n[areesha | CLIENT | client]: Yes.",
+            "ai_response": "Great, Areesha. We'll focus on building a solution that automates key workflows to reduce your staffing overhead and save you time. This will help you cut costs and manage your salons efficiently from any location. Next, would you like us to discuss specific features or start planning the project timeline?",
+            "segments": [
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 233.28,
+                    "text": "So you want to reduce your human resource to cut off prices?"
+                },
+                {
+                    "voiceKey": "me",
+                    "start": 235.29999999999092,
+                    "text": "That makes sense, Areesha. Without a system, you’re spending extra time and money on staff and manual tasks, which limits your ability to scale and manage remotely. By automating core operations, we can save you time, reduce your staffing needs, and give you control from anywhere. This will make your business more efficient and less dependent on being physically present. Does that match your priorities?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 236.16,
+                    "text": "Yes."
+                }
+            ]
+        },
+        {
+            "timestamp": 1795780086851,
+            "transcription": "[abdullah | TEAM | ceo]: Okay. So have you tried any existing software solution?\n[zaryab | ME | ai engineer]: Great, Areesha. We'll focus on building a solution that automates key workflows to reduce your staffing overhead and save you time. This will help you cut costs and manage your salons efficiently from any location. Next, would you like us to discuss specific features or start planning the project timeline?\n[abdullah | TEAM | ceo]: The one already available in market?\n[areesha | CLIENT | client]: Yes, sir. I have tried, but I am not satisfied with any.\n[abdullah | TEAM | ceo]: Okay. Can you",
+            "ai_response": "I understand, Areesha. Since existing solutions didn’t meet your needs, we’ll focus on customizing the system specifically for your salons and workflows. This way, it’ll be easier for your staff and fit your management style perfectly. Could you share what you didn’t like about the other software so we avoid those issues?",
+            "segments": [
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 237.22,
+                    "text": "Okay. So have you tried any existing software solution?"
+                },
+                {
+                    "voiceKey": "me",
+                    "start": 238.49999999999073,
+                    "text": "Great, Areesha. We'll focus on building a solution that automates key workflows to reduce your staffing overhead and save you time. This will help you cut costs and manage your salons efficiently from any location. Next, would you like us to discuss specific features or start planning the project timeline?"
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 240.36,
+                    "text": "The one already available in market?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 243.08,
+                    "text": "Yes, sir. I have tried, but I am not"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 245.02,
+                    "text": "satisfied with any."
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 246.69,
+                    "text": "Okay. Can you"
+                }
+            ]
+        },
+        {
+            "timestamp": 1795780091299,
+            "transcription": "[abdullah | TEAM | ceo]: some?\n[areesha | CLIENT | client]: No, sir. I don't want to disclose it.\n[zaryab | ME | ai engineer]: I understand, Areesha. Since existing solutions didn’t meet your needs, we’ll focus on customizing the system specifically for your salons and workflows. This way, it’ll be easier for your staff and fit your management style perfectly. Could you share what you didn’t like about the other software so we avoid those issues?\n[abdullah | TEAM | ceo]: Okay.",
+            "ai_response": "No problem, Areesha. We’ll make sure to keep the system simple and focused on what works best for you and your team. From here, we can outline the core features and user experience to match your needs. Would you prefer a demo or a detailed plan next to move forward?",
+            "segments": [
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 247.62001,
+                    "text": "some?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 248.42,
+                    "text": "No, sir. I don't want to disclose it."
+                },
+                {
+                    "voiceKey": "me",
+                    "start": 249.09999999999013,
+                    "text": "I understand, Areesha. Since existing solutions didn’t meet your needs, we’ll focus on customizing the system specifically for your salons and workflows. This way, it’ll be easier for your staff and fit your management style perfectly. Could you share what you didn’t like about the other software so we avoid those issues?"
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 250.91,
+                    "text": "Okay."
+                }
+            ]
+        },
+        {
+            "timestamp": 1795780116300,
+            "transcription": "[abdullah | TEAM | ceo]: Fair enough. What exactly do you envision this software doing like?\n[zaryab | ME | ai engineer]: No problem, Areesha. We’ll make sure to keep the system simple and focused on what works best for you and your team. From here, we can outline the core features and user experience to match your needs. Would you prefer a demo or a detailed plan next to move forward?\n[abdullah | TEAM | ceo]: What do you exactly intend this software will do for you?\n[areesha | CLIENT | client]: Like, I need a single dashboard where I can see all my surrounds I want to manage appointments, staff, customers, payments, inventory. Each salon should have its own records. But I should be able to access everything from one account.",
+            "ai_response": "Thanks, Areesha. We’ll build a centralized dashboard giving you full visibility into appointments, staff, customers, payments, and inventory for each salon individually, but all accessible from one account. This will let you manage everything remotely and keep each salon’s data organized. Does that cover your main needs, or is there anything else you’d add?",
+            "segments": [
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 251.58,
+                    "text": "Fair enough. What exactly do you envision this software doing like?"
+                },
+                {
+                    "voiceKey": "me",
+                    "start": 253.49999999998988,
+                    "text": "No problem, Areesha. We’ll make sure to keep the system simple and focused on what works best for you and your team. From here, we can outline the core features and user experience to match your needs. Would you prefer a demo or a detailed plan next to move forward?"
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 256.08,
+                    "text": "What do you exactly intend this software will do for you?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 260.59998,
+                    "text": "Like, I need a single dashboard where I can see all my surrounds"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 264.43,
+                    "text": "I want to manage appointments, staff, customers,"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 267.87,
+                    "text": "payments, inventory. Each salon should have its own records."
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 272,
+                    "text": "But I should be able to access everything from one account."
+                }
+            ]
+        },
+        {
+            "timestamp": 1795780125031,
+            "transcription": "[areesha | CLIENT | client]: I also want my customers to be able to book appointments online if possible.\n[zaryab | ME | ai engineer]: Thanks, Areesha. We’ll build a centralized dashboard giving you full visibility into appointments, staff, customers, payments, and inventory for each salon individually, but all accessible from one account. This will let you manage everything remotely and keep each salon’s data organized. Does that cover your main needs, or is there anything else you’d add?\n[areesha | CLIENT | client]: And most importantly, the system should be simple, secure, and easy to use.",
+            "ai_response": "Absolutely, Areesha. We’ll include online appointment booking for your customers, ensuring the system remains simple, secure, and easy for both your staff and clients to use. Security will be built in from the ground up to protect your data. Does this sound like the right direction before we move on to next steps?",
+            "segments": [
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 275.87997,
+                    "text": "I also want my customers to be able to book appointments online if possible."
+                },
+                {
+                    "voiceKey": "me",
+                    "start": 278.4999999999948,
+                    "text": "Thanks, Areesha. We’ll build a centralized dashboard giving you full visibility into appointments, staff, customers, payments, and inventory for each salon individually, but all accessible from one account. This will let you manage everything remotely and keep each salon’s data organized. Does that cover your main needs, or is there anything else you’d add?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 280.33,
+                    "text": "And most importantly, the system should be simple, secure, and easy to use."
+                }
+            ]
+        },
+        {
+            "timestamp": 1795780137191,
+            "transcription": "[abdullah | TEAM | ceo]: So what would you consider the ideal outcome? Will it will it be more customers, or will it be\n[zaryab | ME | ai engineer]: Absolutely, Areesha. We’ll include online appointment booking for your customers, ensuring the system remains simple, secure, and easy for both your staff and clients to use. Security will be built in from the ground up to protect your data. Does this sound like the right direction before we move on to next steps?\n[abdullah | TEAM | ceo]: like, less time or cost saving What are the... Your ideal outcome which you are demanding from this solution?",
+            "ai_response": "The ideal outcome for me is definitely saving time and reducing manual work, which will cut costs by needing fewer staff. Also, having better control over all salons remotely is important. More customers would be great, but my main focus is making management easier and more efficient. Does that help clarify?",
+            "segments": [
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 285.66,
+                    "text": "So what would you consider the ideal outcome? Will it will it be more customers, or will it be"
+                },
+                {
+                    "voiceKey": "me",
+                    "start": 287.1999999999968,
+                    "text": "Absolutely, Areesha. We’ll include online appointment booking for your customers, ensuring the system remains simple, secure, and easy for both your staff and clients to use. Security will be built in from the ground up to protect your data. Does this sound like the right direction before we move on to next steps?"
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 290.63,
+                    "text": "like, less time or cost saving"
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 293.58,
+                    "text": "What are the... Your ideal outcome which you are demanding from this solution?"
+                }
+            ]
+        },
+        {
+            "timestamp": 1795780147453,
+            "transcription": "[areesha | CLIENT | client]: No. It was... It would be just easy to manage\n[zaryab | ME | ai engineer]: The ideal outcome for me is definitely saving time and reducing manual work, which will cut costs by needing fewer staff. Also, having better control over all salons remotely is important. More customers would be great, but my main focus is making management easier and more efficient. Does that help clarify?\n[areesha | CLIENT | client]: like, you know, and reduce time.\n[abdullah | TEAM | ceo]: Ease of management and time saving., do you have any questions?",
+            "ai_response": "Yes, Abdullah. Areesha, to make sure we fully meet your needs, do you have any specific concerns or features you want us to prioritize? Also, how soon are you looking to start using the system?",
+            "segments": [
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 298.78,
+                    "text": "No. It was... It would be just easy to manage"
+                },
+                {
+                    "voiceKey": "me",
+                    "start": 299.3999999999996,
+                    "text": "The ideal outcome for me is definitely saving time and reducing manual work, which will cut costs by needing fewer staff. Also, having better control over all salons remotely is important. More customers would be great, but my main focus is making management easier and more efficient. Does that help clarify?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 301.32,
+                    "text": "like, you know, and reduce time."
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 303.71,
+                    "text": "Ease of management and time saving., do you have any questions?"
+                }
+            ]
+        },
+        {
+            "timestamp": 1795780176659,
+            "transcription": "[zaryab | ME | ai engineer]: Yes, Abdullah. Areesha, to make sure we fully meet your needs, do you have any specific concerns or features you want us to prioritize? Also, how soon are you looking to start using the system?\n[areesha | CLIENT | client]: Can you repeat? I want... The system made in two weeks.",
+            "ai_response": "Two weeks is quite ambitious for a full system, but we can definitely prioritize the most critical features to deliver a simple MVP within that timeframe. After that, we can iteratively add more functionality. Would you like us to focus first on appointment booking and basic staff management for the initial delivery?",
+            "segments": [
+                {
+                    "voiceKey": "me",
+                    "start": 309.7000000000019,
+                    "text": "Yes, Abdullah. Areesha, to make sure we fully meet your needs, do you have any specific concerns or features you want us to prioritize? Also, how soon are you looking to start using the system?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 325.21002,
+                    "text": "Can you repeat?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 332.86,
+                    "text": "I want... The system"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 334.63,
+                    "text": "made in two weeks."
+                }
+            ]
+        },
+        {
+            "timestamp": 1795780207276,
+            "transcription": "[zaryab | ME | ai engineer]: Two weeks is quite ambitious for a full system, but we can definitely prioritize the most critical features to deliver a simple MVP within that timeframe. After that, we can iteratively add more functionality. Would you like us to focus first on appointment booking and basic staff management for the initial delivery?\n[areesha | CLIENT | client]: I want to prioritize appointment bookings.",
+            "ai_response": "Got it, Areesha. We’ll focus on building a simple, user-friendly appointment booking system first, so your customers can start booking online quickly. Once that’s stable, we’ll expand to staff management and other features. Does that timeline and approach work for you?",
+            "segments": [
+                {
+                    "voiceKey": "me",
+                    "start": 338.90000000000856,
+                    "text": "Two weeks is quite ambitious for a full system, but we can definitely prioritize the most critical features to deliver a simple MVP within that timeframe. After that, we can iteratively add more functionality. Would you like us to focus first on appointment booking and basic staff management for the initial delivery?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 363.52,
+                    "text": "I want to prioritize appointment bookings."
+                }
+            ]
+        },
+        {
+            "timestamp": 1795780234412,
+            "transcription": "[zaryab | ME | ai engineer]: Got it, Areesha. We’ll focus on building a simple, user-friendly appointment booking system first, so your customers can start booking online quickly. Once that’s stable, we’ll expand to staff management and other features. Does that timeline and approach work for you?\n[areesha | CLIENT | client]: And I want it simple and easy to use that all of my employees can use easily. You know? They are not that one that one educated.",
+            "ai_response": "Understood, Areesha. We’ll design the appointment system with a very simple interface and clear instructions, so all your employees can use it easily without technical skills. Making it intuitive will be a top priority. Would you like us to include training or support for your staff as part of the rollout?",
+            "segments": [
+                {
+                    "voiceKey": "me",
+                    "start": 369.5000000000155,
+                    "text": "Got it, Areesha. We’ll focus on building a simple, user-friendly appointment booking system first, so your customers can start booking online quickly. Once that’s stable, we’ll expand to staff management and other features. Does that timeline and approach work for you?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 385.6,
+                    "text": "And I want it simple and easy to use"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 389.02,
+                    "text": "that all of my employees can use easily. You know? They are not that one that one educated."
+                }
+            ]
+        },
+        {
+            "timestamp": 1795780240058,
+            "transcription": "[abdullah | TEAM | ceo]: Okay. So what are the different type of users who will be using this solution?\n[zaryab | ME | ai engineer]: Understood, Areesha. We’ll design the appointment system with a very simple interface and clear instructions, so all your employees can use it easily without technical skills. Making it intuitive will be a top priority. Would you like us to include training or support for your staff as part of the rollout?",
+            "ai_response": "There will be at least three user types: salon staff who manage appointments and daily tasks, salon managers who oversee operations and reports, and you as the owner with access to all salons and performance data. Each user will have tailored access and permissions to keep things secure and simple. Does that cover your team structure?",
+            "segments": [
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 394.94,
+                    "text": "Okay. So what are the different type of users who will be using this solution?"
+                },
+                {
+                    "voiceKey": "me",
+                    "start": 396.6000000000217,
+                    "text": "Understood, Areesha. We’ll design the appointment system with a very simple interface and clear instructions, so all your employees can use it easily without technical skills. Making it intuitive will be a top priority. Would you like us to include training or support for your staff as part of the rollout?"
+                }
+            ]
+        },
+        {
+            "timestamp": 1795780264452,
+            "transcription": "[areesha | CLIENT | client]: We have different type of customers. They are not from\n[zaryab | ME | ai engineer]: There will be at least three user types: salon staff who manage appointments and daily tasks, salon managers who oversee operations and reports, and you as the owner with access to all salons and performance data. Each user will have tailored access and permissions to keep things secure and simple. Does that cover your team structure?\n[areesha | CLIENT | client]: one status only. So I want, like, system to be that much easy. Anyone can use it.\n[abdullah | TEAM | ceo]: Okay. So who else apart from the customers will be using it? Will it be, like, you or your admin?\n[areesha | CLIENT | client]: Like, I will manage it as an admin. My employees will use it.",
+            "ai_response": "Thanks, Areesha. We’ll keep the system very simple so anyone can use it, regardless of their background. You’ll have admin access to manage everything, and your employees will have easy-to-use accounts for their tasks. This way, the system stays straightforward for all users. Does that sound right to you?",
+            "segments": [
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 400.94,
+                    "text": "We have different type of customers. They are not from"
+                },
+                {
+                    "voiceKey": "me",
+                    "start": 402.300000000023,
+                    "text": "There will be at least three user types: salon staff who manage appointments and daily tasks, salon managers who oversee operations and reports, and you as the owner with access to all salons and performance data. Each user will have tailored access and permissions to keep things secure and simple. Does that cover your team structure?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 404.5,
+                    "text": "one status only."
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 407.21002,
+                    "text": "So I want, like, system to be that much easy."
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 411.86002,
+                    "text": "Anyone can use it."
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 413.9,
+                    "text": "Okay. So who else apart from the customers will be using it? Will it be, like, you or your admin?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 419.66998,
+                    "text": "Like, I will manage it as an admin."
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 422.63,
+                    "text": "My employees will use it."
+                }
+            ]
+        },
+        {
+            "timestamp": 1795780268386,
+            "transcription": "[abdullah | TEAM | ceo]: Also. Okay. So what permission should each user have?\n[zaryab | ME | ai engineer]: Thanks, Areesha. We’ll keep the system very simple so anyone can use it, regardless of their background. You’ll have admin access to manage everything, and your employees will have easy-to-use accounts for their tasks. This way, the system stays straightforward for all users. Does that sound right to you?",
+            "ai_response": "You’ll have full admin permissions to control all salons, users, and data. Employees will have limited access to only manage their daily tasks like appointments and customer info, without seeing sensitive business details. This keeps things secure and prevents accidental changes. Does that permission setup work for your team?",
+            "segments": [
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 424.62,
+                    "text": "Also."
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 425.92,
+                    "text": "Okay. So what permission should each user have?"
+                },
+                {
+                    "voiceKey": "me",
+                    "start": 426.7000000000285,
+                    "text": "Thanks, Areesha. We’ll keep the system very simple so anyone can use it, regardless of their background. You’ll have admin access to manage everything, and your employees will have easy-to-use accounts for their tasks. This way, the system stays straightforward for all users. Does that sound right to you?"
+                }
+            ]
+        },
+        {
+            "timestamp": 1795780305273,
+            "transcription": "[zaryab | ME | ai engineer]: You’ll have full admin permissions to control all salons, users, and data. Employees will have limited access to only manage their daily tasks like appointments and customer info, without seeing sensitive business details. This keeps things secure and prevents accidental changes. Does that permission setup work for your team?\n[areesha | CLIENT | client]: User should only have the permission to book appointments and, see the details. Employees can only handle the appointments like and I will manage whole thing. By\n[abdullah | TEAM | ceo]: Asia, by user, I mean, the one who will be using. It can be you, your admin, the customer. Everyone is a user. So there are different type of users. So I'm asking what permission should each user have. Like, a customer should not be getting into the business details, and the admin should not be getting into the total revenues and profits. So that's what I am trying to ask you.\n[areesha | CLIENT | client]: Yeah.",
+            "ai_response": "Thanks for clarifying, Areesha. We’ll set it so customers can only book appointments and view their own bookings. Employees will handle appointment management but won’t see financial or sensitive data. You, as admin, will have full control but can restrict access to revenue and profit details if you want. Does this permission structure fit your needs?",
+            "segments": [
+                {
+                    "voiceKey": "me",
+                    "start": 430.6000000000294,
+                    "text": "You’ll have full admin permissions to control all salons, users, and data. Employees will have limited access to only manage their daily tasks like appointments and customer info, without seeing sensitive business details. This keeps things secure and prevents accidental changes. Does that permission setup work for your team?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 430.65,
+                    "text": "User should only have the permission to book"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 433.55,
+                    "text": "appointments and, see the details."
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 436.72998,
+                    "text": "Employees can only handle the appointments like"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 440.91998,
+                    "text": "and I will manage whole thing. By"
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 443.4,
+                    "text": "Asia, by user, I mean,"
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 444.72,
+                    "text": "the one who will be using. It can be you, your admin, the customer. Everyone is a user."
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 449.87,
+                    "text": "So there are different type of users. So I'm asking what permission should"
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 452.95,
+                    "text": "each user have. Like, a customer should not be getting into the"
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 457.00998,
+                    "text": "business details, and the admin should not be getting into the"
+                },
+                {
+                    "voiceKey": "c1-call-0",
+                    "start": 461.22998,
+                    "text": "total revenues and profits. So that's what I am trying to ask you."
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 465.38998,
+                    "text": "Yeah."
+                }
+            ]
+        },
+        {
+            "timestamp": 1795780318844,
+            "transcription": "[areesha | CLIENT | client]: telling you the users, like,\n[zaryab | ME | ai engineer]: Thanks for clarifying, Areesha. We’ll set it so customers can only book appointments and view their own bookings. Employees will handle appointment management but won’t see financial or sensitive data. You, as admin, will have full control but can restrict access to revenue and profit details if you want. Does this permission structure fit your needs?\n[areesha | CLIENT | client]: customers should only be able to book appointments and see the services we provide and the employees using should only be able to manage the appointment.",
+            "ai_response": "Understood, Areesha. Customers will have a simple interface to book appointments and view available services only. Employees will focus solely on managing appointments without access to other data. You’ll have full control over everything else. This keeps roles clear and the system easy to use. Does that match what you want?",
+            "segments": [
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 466.1,
+                    "text": "telling you the users, like,"
+                },
+                {
+                    "voiceKey": "me",
+                    "start": 467.5000000000378,
+                    "text": "Thanks for clarifying, Areesha. We’ll set it so customers can only book appointments and view their own bookings. Employees will handle appointment management but won’t see financial or sensitive data. You, as admin, will have full control but can restrict access to revenue and profit details if you want. Does this permission structure fit your needs?"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 468.88,
+                    "text": "customers should only be able to book appointments and see the services we provide"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 474.09,
+                    "text": "and the employees using should only be able to manage the"
+                },
+                {
+                    "voiceKey": "c1-call-1",
+                    "start": 478.3,
+                    "text": "appointment."
+                }
+            ]
+        }
+    ]
+}

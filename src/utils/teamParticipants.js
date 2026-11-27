@@ -90,7 +90,32 @@ function parseLegacyParticipants(text, { yourName = '', yourRole = '' } = {}) {
     return { participants: normalizeParticipants(rows), unparsed };
 }
 
+// Extra Deepgram key terms for a Team session: every participant name plus my company and the
+// client's company, so names like "Areesha" aren't heard as common words. Trimmed, de-duplicated
+// (case-insensitive) and capped so the request stays well inside Deepgram's key term limits.
+const MAX_TEAM_KEYTERMS = 40;
+const MAX_KEYTERM_LENGTH = 60;
+function teamKeyterms(participants, { myCompany = '', clientCompany = '' } = {}) {
+    const terms = [];
+    const seen = new Set();
+    const names = (Array.isArray(participants) ? participants : []).map(p => p && p.name);
+    for (const raw of [...names, myCompany, clientCompany]) {
+        const term = String(raw || '')
+            .replace(/[\u0000-\u001f\u007f]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, MAX_KEYTERM_LENGTH);
+        const key = term.toLowerCase();
+        if (!term || seen.has(key)) continue;
+        seen.add(key);
+        terms.push(term);
+        if (terms.length >= MAX_TEAM_KEYTERMS) break;
+    }
+    return terms;
+}
+
 module.exports = {
+    teamKeyterms,
     SIDES,
     MAX_PARTICIPANTS,
     normalizeParticipants,

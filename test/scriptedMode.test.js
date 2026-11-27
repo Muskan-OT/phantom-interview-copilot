@@ -1,6 +1,8 @@
 // End-to-end Team scripted mode through openai.js, with Electron, storage, the Deepgram socket and
-// the OpenAI API stubbed: Answer Now, Discard, the mic toggle, and the screenshot prompt.
+// the OpenAI API stubbed: Answer Now, Discard, quick re-press, the mic toggle, Deepgram key terms,
+// and the screenshot prompt. Date is mocked so "time since the answer finished" is controlled.
 const test = require('node:test');
+const { mock } = require('node:test');
 const assert = require('node:assert/strict');
 const Module = require('module');
 const fs = require('fs');
@@ -13,7 +15,10 @@ const prefs = {
             participants: [
                 { id: 'me', name: 'Ali', side: 'team', role: 'Tech lead', isMe: true },
                 { id: 'sarah', name: 'Sarah', side: 'client', role: 'CTO' },
+                { id: 'areesha', name: 'Areesha', side: 'client', role: 'Owner' },
             ],
+            myCompany: 'Acme Studio',
+            clientCompany: 'Glow Salons',
         },
     },
 };
@@ -81,6 +86,7 @@ Module._load = function (req, ...rest) {
     }
     return origLoad.call(this, req, ...rest);
 };
+mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
 const openai = require('../src/utils/openai');
 Module._load = origLoad;
 
@@ -155,6 +161,10 @@ test('My mic Off (default): mono call audio, diarized, and the mic is never open
     assert.equal(params.get('channels'), '1');
     assert.equal(params.get('multichannel'), null);
     assert.equal(params.get('diarize'), 'true');
+    // Participant names and both company names are key terms, after the standard tech terms.
+    const keyterms = params.getAll('keyterm');
+    assert.ok(keyterms.includes('RAG'));
+    for (const term of ['Ali', 'Sarah', 'Areesha', 'Acme Studio', 'Glow Salons']) assert.ok(keyterms.includes(term), term);
 
     // Fixed for the session: switching the toggle on mid-session doesn't open the mic.
     prefs.teamMicOn = true;
@@ -174,7 +184,9 @@ test('Answer Now: the previous answer becomes a ME line, placed by when it finis
     assert.deepEqual(await invoke('team:assign', 'c1-call-0', 'sarah'), { success: true });
 
     const first = await answerNow('We can start Monday.');
+    mock.timers.tick(10_000); // long enough to have read it out (4 words / 2.5 = 1.6s)
     assert.equal(lastUserMessage(first), '[Sarah | CLIENT | CTO]: When can you start?');
+    assert.equal(first.max_tokens, 250, 'Team answers are capped at 250 output tokens');
     // The answer finished at audio time 2s. Speech that started before that goes above the ME line.
     hear(ws, 1.9, 'Great.');
     await sendCallAudio(1); // clock: 3s
@@ -206,6 +218,31 @@ test('Discard before speaking: the last answer is skipped and never inserted', a
     assert.equal(lastUserMessage(third), '[Sarah | CLIENT | CTO]: Anything else?');
     // Earlier turns kept their ME line in history.
     assert.match(third.messages.at(-3).content, /\[Ali \| ME \| Tech lead\]: We can start Monday\./);
+});
+
+test('Quick re-press: Answer Now within (words / 2.5) seconds means the previous answer was not said', async () => {
+    const twentyWords = 'We would set up each salon with its own login so the owner sees everything while staff see their own bookings only.';
+    assert.equal(twentyWords.split(' ').length, 22); // needs 8.8s to read out
+    await sendCallAudio(1); // clock: 5s
+    hear(ws, 4.5, 'How would logins work?');
+    await answerNow(twentyWords);
+
+    const logged = [];
+    const log = mock.method(console, 'log', (...args) => logged.push(args.join(' ')));
+    mock.timers.tick(3_000);
+    await sendCallAudio(1); // clock: 6s
+    hear(ws, 5.5, 'Sorry, say that again?');
+    const repressed = await answerNow(twentyWords);
+    log.mock.restore();
+    assert.equal(lastUserMessage(repressed), '[Sarah | CLIENT | CTO]: Sorry, say that again?');
+    assert.ok(logged.includes('[Scripted] previous answer skipped (re-pressed after 3.0s)'), logged.join('\n'));
+
+    // Re-pressed after enough time: the answer counts as said.
+    mock.timers.tick(9_000);
+    await sendCallAudio(1); // clock: 7s
+    hear(ws, 6.5, 'Got it.');
+    const later = await answerNow('OK.');
+    assert.equal(lastUserMessage(later), `[Ali | ME | Tech lead]: ${twentyWords}\n[Sarah | CLIENT | CTO]: Got it.`);
 });
 
 test('Team screenshots use the Team screenshot prompt; other profiles get the renderer prompt unchanged', async () => {

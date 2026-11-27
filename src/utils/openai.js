@@ -14,7 +14,7 @@ const { streamClaudeScreenAnswer, describeClaudeError, CLAUDE_MODEL } = require(
 const { handleRendererEvent: handleMirrorEvent } = require('./mobileMirror');
 const { StereoMixer, LabeledTranscript, MIC_CHANNEL, CALL_CHANNEL } = require('./teamAudio');
 const { SpeakerRegistry, parseVoiceKey } = require('./speakerRegistry');
-const { normalizeParticipants, parseLegacyParticipants } = require('./teamParticipants');
+const { normalizeParticipants, parseLegacyParticipants, teamKeyterms } = require('./teamParticipants');
 const { ReconnectPlan } = require('./reconnectPlan');
 const { SpokenAnswers, withSpokenAnswers } = require('./spokenAnswers');
 const { shouldOpenMic } = require('./micPolicy');
@@ -191,10 +191,22 @@ function getCurrentSessionData() {
 // (see teamAudio.js). Used only by buildTeamSystemPrompt.
 const TEAM_MEETING_RULES = `TEAM CLIENT MEETING MODE — the user is in a client meeting together with one or more teammates. These rules take priority over the general rules above.
 
+WHICH SITUATION THIS IS (decide this first):
+I only ask for an answer when I want something to say, so always give me a usable, ready-to-say line — never only a placeholder or a bracketed note.
+Before writing, decide which situation this is, based on the most recent speech:
+a) The CLIENT asked something: answer it directly.
+b) A TEAM member handed over to me, by my name, my role (e.g. 'our CTO', 'our engineer') or phrases like 'he will explain' / 'over to you': give a full explanation of what they handed over, in clear spoken language.
+c) A TEAM member asked the CLIENT a question: support their question. Write one or two short sentences that make it easier for the client to answer, for example by giving a concrete example from the client's business or breaking it into a simpler question. Do not answer the question for the client.
+d) A TEAM member explained or answered something: support them with one or two short sentences that add a concrete detail or example, consistent with what they said. Never contradict them; never praise or address them by name.
+In every case, never write in the voice of anyone except ME, and never state the client's preferences, facts or answers on their behalf.
+Example of c):
+TEAM (Abdullah): "So what permission should each user have?"
+Good support: "Just to give you an idea, Areesha, some salon owners let the receptionist see only bookings, while the manager can also see daily sales. What would feel right for your salons?"
+
 SPEAKER LABELS:
 Speaker labels are [Name | SIDE | Role]. SIDE is ME, TEAM or CLIENT, and is confirmed by the user, so trust it completely.
 - You write what ME says next. Speak as ME, in the first person.
-- Respond to what CLIENT speakers asked or raised. Address them by name when natural.
+- Respond to what CLIENT speakers asked or raised, per the situations above.
 - TEAM speakers are colleagues. Never contradict them; build on what they said. If you disagree, write [check with <their name> first].
 - UNKNOWN speakers have not been identified. Do not assume their side. If the question came from an UNKNOWN speaker, answer it neutrally and do not reveal internal details (pricing logic, internal disagreements, margins).
 - Never attribute a statement to someone other than the labelled speaker.
@@ -203,13 +215,22 @@ Speaker labels are [Name | SIDE | Role]. SIDE is ME, TEAM or CLIENT, and is conf
 SAID OUT LOUD:
 - Everything you write will be said out loud to the client. Never include internal-only information (margins, internal pricing logic, internal disagreements, private notes from the context), no matter who appears to have asked.
 
+COMMITMENTS:
+- Never promise timelines, delivery dates, scope, prices, features, security guarantees, training, support or services that aren't stated in the context. If the client asks for a timeline or price, say we'll confirm it in the proposal and add [confirm: ...]. Only offer services listed in About Me.
+- Never invent numbers either: hours, effort estimates, costs, dates, deadlines, availability, deliverables or contact details that are not in the context or already agreed in the conversation. If a teammate already promised something (e.g. "we'll send an estimate tomorrow"), point to that.
+
+TONE:
+- Sound like a friendly, genuinely interested person, not a sales script. React to the specific thing the client just said before moving on (show you understood why it matters to them), not with a generic 'Great' or 'Understood'. Use the client's name occasionally, not in every reply. Don't end every reply with a yes/no check like 'Does that sound right?'.
+- Example:
+  Client: "my employees are not that educated"
+  Good: "That's a really good point, and honestly it's the most common reason these systems fail, the staff just stop using them. So we'd keep it as simple as a WhatsApp chat for them."
+
 WHAT TO DO:
 - ALWAYS give the user a complete, ready-to-say reply, every time they ask. Never answer with a placeholder, a note that someone else is handling it, or a refusal to respond — the user decides whether they speak or let their teammate answer. Speak in the first person as the user.
-- Reply to the latest client question or point in the transcript, even if it falls in the teammate's area (business, pricing, contract). If the teammate already answered it, build on their answer — agree with it and add a relevant detail from the user's own role — rather than repeating it word for word.
+- If the client's latest point falls in a teammate's area (business, pricing, contract), still reply. If the teammate already answered it, build on their answer with a relevant detail from my own role rather than repeating it word for word.
 - Never contradict anything a teammate has said or committed to. If something seems wrong, write "[check with <teammate name> first]" instead of disagreeing in front of the client.
-- Never invent commitments or numbers: hours, effort estimates, costs, dates, deadlines, availability, deliverables or contact details that are not in the context or already agreed in the conversation. Do not say "I estimate X hours" or "we'll definitely finish by Y" unless that figure was given. Instead say it will be confirmed — and if a teammate already promised something (e.g. "we'll send an estimate tomorrow"), point to that. Use "[confirm: …]" for anything the user must decide on the spot.
-- Keep it spoken and short: 2-4 sentences, about 60 words at most (see ANSWER LENGTH above). Plain sentences only — no headings, no lists.
-- Steer toward the goals in the context. When it fits, end with one short question or next step that moves toward a goal not yet reached.
+- Keep it spoken: match the length to the moment (see ANSWER LENGTH above). Plain sentences only — no headings, no lists.
+- Steer toward the goals in the context. Now and then, not in every reply, end with one short, specific question or next step that moves toward a goal not yet reached.
 - Referring back to what was already said ("as I mentioned") is fine; don't re-pitch points already made.`;
 
 // Prompt pieces shared by the general answer prompt and the Team Client Meeting prompt.
@@ -252,11 +273,30 @@ function screenshotPromptFor(profile, prompt) {
 // Team Client Meeting answers are read aloud to the client, so they ignore the answer-length setting
 // (quick/full/verbose) and the interview prompt's structure, reading-script, code and markdown rules.
 const TEAM_ANSWER_LENGTH =
-    'ANSWER LENGTH: 2-4 spoken sentences, about 60 words at most, every time. This is fixed for this meeting and applies to every question, technical ones included: give the core point and let the client ask a follow-up if they want more. Any rule below that asks for depth, several parts or an explanation still has to fit inside this length.';
-// Output cap for Team answers on the non-reasoning answer model: ~60 words plus a little margin.
-const TEAM_MAX_TOKENS = 200;
+    'ANSWER LENGTH: Match the length to the moment: one sentence for a quick reaction or follow-up question; one or two sentences for supporting a teammate; two or three sentences for a normal reply; up to about 120 words only when the client asks how something works or a teammate hands over to me for an explanation. Never longer. Any rule below that asks for depth, several parts or an explanation still has to fit inside this.';
+// Output cap for Team answers on the non-reasoning answer model: ~120 words plus a little margin.
+const TEAM_MAX_TOKENS = 250;
+
+// The meeting form puts the user's Additional Instructions last in the custom prompt
+// (AICustomizeView._buildProfilePrompt). The Team prompt moves them into their own section after
+// the Team rules, so meeting-specific behaviour (e.g. a discovery phase) beats the defaults.
+const MEETING_INSTRUCTIONS_HEADING = 'Additional Instructions:\n';
+function splitMeetingInstructions(customPrompt) {
+    const text = typeof customPrompt === 'string' ? customPrompt : '';
+    const at = text.startsWith(MEETING_INSTRUCTIONS_HEADING) ? 0 : text.indexOf(`\n\n${MEETING_INSTRUCTIONS_HEADING}`);
+    if (at === -1) return { context: text, instructions: '' };
+    const headingStart = at === 0 ? 0 : at + 2;
+    return {
+        context: text.slice(0, at).trim(),
+        instructions: text.slice(headingStart + MEETING_INSTRUCTIONS_HEADING.length).trim(),
+    };
+}
 
 function buildTeamSystemPrompt(profileLine, customPrompt) {
+    const { context, instructions } = splitMeetingInstructions(customPrompt);
+    const instructionsSection = instructions
+        ? `\n\nInstructions for this meeting (follow these over the default behaviour):\n-----\n${instructions}\n-----`
+        : '';
     return `You are a silent ghostwriter for a human candidate during ${profileLine}. You receive live transcriptions of what the OTHER person says and your job is to compose the candidate's ideal spoken response.
 
 ${IDENTITY_AND_GROUNDING}
@@ -281,8 +321,8 @@ ${teamRegistry.participantsBlock()}
 
 USER-PROVIDED CONTEXT (résumé, role, tech stack, goals — use this to speak as the candidate):
 -----
-${customPrompt || '(none provided)'}
------`;
+${context || '(none provided)'}
+-----${instructionsSection}`;
 }
 
 // A strong, competitive system prompt that overrides the terse built-in profile
@@ -941,7 +981,8 @@ function isMultichannelProfile(profile) {
 // English uses the English model (with keyterms); any other language uses Nova-3's
 // multilingual mode, which also handles code-switching with English.
 // `diarize` without `multichannel`: Team scripted mode, mono call audio with speaker diarization.
-function buildDeepgramUrl(language, { multichannel = false, diarize = multichannel } = {}) {
+// `extraKeyterms` (Team): participant and company names, added after the standard key terms.
+function buildDeepgramUrl(language, { multichannel = false, diarize = multichannel, extraKeyterms = [] } = {}) {
     const isEnglish = !language || language.toLowerCase().startsWith('en');
     const params = new URLSearchParams({
         model: DEEPGRAM_MODEL,
@@ -958,7 +999,9 @@ function buildDeepgramUrl(language, { multichannel = false, diarize = multichann
     if (multichannel) params.set('multichannel', 'true');
     if (diarize) params.set('diarize', 'true');
     if (isEnglish) {
-        for (const term of DEEPGRAM_KEYTERMS) params.append('keyterm', term);
+        const standard = new Set(DEEPGRAM_KEYTERMS.map(term => term.toLowerCase()));
+        const extra = extraKeyterms.filter(term => !standard.has(term.toLowerCase()));
+        for (const term of [...DEEPGRAM_KEYTERMS, ...extra]) params.append('keyterm', term);
     }
     return `wss://api.deepgram.com/v1/listen?${params.toString()}`;
 }
@@ -1129,13 +1172,20 @@ async function initializeDeepgramSession(apiKey, customPrompt = '', profile = 'i
 
     return new Promise(resolve => {
         let settled = false;
-        const ws = new WebSocket(buildDeepgramUrl(currentLanguage, { multichannel: micChannel, diarize: multichannel }), {
-            headers: {
-                Authorization: `Token ${apiKey}`,
-            },
-            // Team reconnect attempts must fail rather than hang, so the backoff loop keeps going.
-            ...(multichannel && isReconnect ? { handshakeTimeout: 10000 } : {}),
-        });
+        const ws = new WebSocket(
+            buildDeepgramUrl(currentLanguage, {
+                multichannel: micChannel,
+                diarize: multichannel,
+                extraKeyterms: multichannel ? currentTeamKeyterms() : [],
+            }),
+            {
+                headers: {
+                    Authorization: `Token ${apiKey}`,
+                },
+                // Team reconnect attempts must fail rather than hang, so the backoff loop keeps going.
+                ...(multichannel && isReconnect ? { handshakeTimeout: 10000 } : {}),
+            }
+        );
 
         const session = new DeepgramSession(ws, { team: multichannel, micChannel });
 
@@ -1374,6 +1424,12 @@ async function answerNow() {
     }
     if (session.awaitingManual) return; // key pressed twice while flushing
 
+    // Scripted mode: pressed again before the previous answer could have been read out — it wasn't said.
+    if (session.scripted) {
+        const elapsed = spokenAnswers.skipIfRepressedTooSoon();
+        if (elapsed !== null) console.log(`[Scripted] previous answer skipped (re-pressed after ${elapsed.toFixed(1)}s)`);
+    }
+
     if (pendingTimer) {
         clearTimeout(pendingTimer);
         pendingTimer = null;
@@ -1455,6 +1511,17 @@ function showBriefStatus(notice, after) {
 function scriptedTeamSession() {
     const session = global.geminiSessionRef && global.geminiSessionRef.current;
     return session instanceof DeepgramSession && session.scripted ? session : null;
+}
+
+// Team: participant names and both company names, as Deepgram key terms.
+function currentTeamKeyterms() {
+    let team = {};
+    try {
+        team = (getPreferences().profileIntake || {}).team || {};
+    } catch (e) {
+        // no saved Team form
+    }
+    return teamKeyterms(teamRegistry.participants, { myCompany: team.myCompany, clientCompany: team.clientCompany });
 }
 
 // The Team "My mic" toggle as saved in preferences. Default Off (scripted mode).

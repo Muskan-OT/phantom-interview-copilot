@@ -2,18 +2,24 @@
 // answers they read out stand in for it. An answer that wasn't skipped with Discard becomes a ME
 // line in the transcript on the next Answer Now, placed at the audio time the answer finished
 // generating: after the call speech heard before that, before any call speech heard after it.
+// Answer Now pressed again sooner than the previous answer could have been read out (its word
+// count / READ_WORDS_PER_SECOND) also means it wasn't spoken.
 // Plain Node, unit-tested.
+
+// Reading speed used for the re-press check: an answer of N words takes at least N / 2.5 seconds to say.
+const READ_WORDS_PER_SECOND = 2.5;
 
 // Voice key of the user's own (scripted) lines; the speaker registry labels it from the "This is me" participant.
 const ME_VOICE_KEY = 'me';
 
 class SpokenAnswers {
-    constructor() {
+    constructor({ now = () => Date.now() } = {}) {
+        this.now = now;
         this.reset();
     }
 
     reset() {
-        this.pending = []; // finished answers not yet in the transcript: { text, at, session }
+        this.pending = []; // finished answers not yet in the transcript: { text, words, at, finishedAt, session }
         this.generating = null; // token of the answer being generated, if any
     }
 
@@ -31,8 +37,20 @@ class SpokenAnswers {
             .replace(/\s+/g, ' ')
             .trim();
         if (!token || token.skipped || !clean) return false;
-        this.pending.push({ text: clean, at: typeof at === 'number' ? at : 0, session });
+        this.pending.push({ text: clean, words: clean.split(' ').length, at: typeof at === 'number' ? at : 0, finishedAt: this.now(), session });
         return true;
+    }
+
+    // Answer Now was pressed. If that came sooner after the latest answer finished than it takes to
+    // read it out, the user didn't say it: drop it. Returns the seconds since it finished when it
+    // was dropped, else null.
+    skipIfRepressedTooSoon() {
+        const last = this.pending[this.pending.length - 1];
+        if (!last) return null;
+        const elapsed = (this.now() - last.finishedAt) / 1000;
+        if (elapsed >= last.words / READ_WORDS_PER_SECOND) return null;
+        this.pending.pop();
+        return elapsed;
     }
 
     answerFailed(token) {
@@ -71,4 +89,4 @@ function withSpokenAnswers(segments, meLines) {
     return tagged.map(t => t.seg);
 }
 
-module.exports = { ME_VOICE_KEY, SpokenAnswers, withSpokenAnswers };
+module.exports = { ME_VOICE_KEY, READ_WORDS_PER_SECOND, SpokenAnswers, withSpokenAnswers };
