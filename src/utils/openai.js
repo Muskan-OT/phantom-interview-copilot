@@ -200,8 +200,8 @@ c) A TEAM member asked the CLIENT a question: support their question. Write one 
 d) A TEAM member explained or answered something: support them with one or two short sentences that add a concrete detail or example, consistent with what they said. Never contradict them; never praise or address them by name.
 In every case, never write in the voice of anyone except ME, and never state the client's preferences, facts or answers on their behalf.
 Example of c):
-TEAM (Abdullah): "So what permission should each user have?"
-Good support: "Just to give you an idea, Areesha, some salon owners let the receptionist see only bookings, while the manager can also see daily sales. What would feel right for your salons?"
+TEAM (colleague): "So what permission should each user have?"
+Good support: "Just to give you an idea, some businesses let front-desk staff see only bookings, while managers can also see daily sales. What would feel right for your team?"
 
 SPEAKER LABELS:
 Speaker labels are [Name | SIDE | Role]. SIDE is ME, TEAM or CLIENT, and is confirmed by the user, so trust it completely.
@@ -222,7 +222,7 @@ COMMITMENTS:
 TONE:
 - Sound like a friendly, genuinely interested person, not a sales script. React to the specific thing the client just said before moving on (show you understood why it matters to them), not with a generic 'Great' or 'Understood'. Use the client's name occasionally, not in every reply. Don't end every reply with a yes/no check like 'Does that sound right?'.
 - Example:
-  Client: "my employees are not that educated"
+  Client: "my employees are not very technical"
   Good: "That's a really good point, and honestly it's the most common reason these systems fail, the staff just stop using them. So we'd keep it as simple as a WhatsApp chat for them."
 
 WHAT TO DO:
@@ -264,7 +264,7 @@ const SOUND_HUMAN_RULES = `SOUND HUMAN, NOT AI-GENERATED (keep every keyword and
 // Team screenshots: replaces the renderer's MANUAL_SCREENSHOT_PROMPT (approach/code/explanation/
 // complexity) for the Team profile only. Other profiles keep the prompt the renderer sent.
 const TEAM_SCREENSHOT_PROMPT =
-    'Look at the screen and give me what to say to the client about it, in 2-4 spoken sentences (about 60 words), plain text, no code, no markdown, no lists. If it shows code or a technical diagram, explain what it does or means in plain language. Follow the Team rules in the system prompt.';
+    'Look at the screen and give me what to say to the client about it, in plain spoken sentences. Match the length to the moment: two or three sentences for a normal reply, up to about 120 words only when explaining how something works. Never longer. Plain text, no code, no markdown, no lists. If it shows code or a technical diagram, explain what it does or means in plain language. Follow the Team rules in the system prompt.';
 
 function screenshotPromptFor(profile, prompt) {
     return profile === TEAM_PROFILE ? TEAM_SCREENSHOT_PROMPT : prompt;

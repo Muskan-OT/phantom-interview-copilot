@@ -27,7 +27,7 @@ function loadOpenAI() {
     }
 }
 
-const { buildAnswerSystemPrompt, TEAM_MAX_TOKENS } = loadOpenAI();
+const { buildAnswerSystemPrompt, TEAM_MAX_TOKENS, TEAM_SCREENSHOT_PROMPT } = loadOpenAI();
 
 // Phrases from the general prompt's length modes and its structure/format rules.
 const INTERVIEW_ONLY = [
@@ -75,8 +75,8 @@ test('the Team prompt has the situation rules (a-d) near the top of the Team rul
         'd) A TEAM member explained or answered something: support them with one or two short sentences',
         'Never contradict them; never praise or address them by name.',
         "In every case, never write in the voice of anyone except ME, and never state the client's preferences, facts or answers on their behalf.",
-        'TEAM (Abdullah): "So what permission should each user have?"',
-        'Good support: "Just to give you an idea, Areesha, some salon owners let the receptionist see only bookings, while the manager can also see daily sales. What would feel right for your salons?"',
+        'TEAM (colleague): "So what permission should each user have?"',
+        'Good support: "Just to give you an idea, some businesses let front-desk staff see only bookings, while managers can also see daily sales. What would feel right for your team?"',
     ]) {
         assert.ok(team.includes(line), line);
     }
@@ -87,7 +87,7 @@ test('the Team prompt has the warmth rule and example, and the commitment rule',
     for (const line of [
         'Sound like a friendly, genuinely interested person, not a sales script.',
         "Use the client's name occasionally, not in every reply. Don't end every reply with a yes/no check like 'Does that sound right?'.",
-        'Client: "my employees are not that educated"',
+        'Client: "my employees are not very technical"',
         "Good: \"That's a really good point, and honestly it's the most common reason these systems fail, the staff just stop using them. So we'd keep it as simple as a WhatsApp chat for them.\"",
         "Never promise timelines, delivery dates, scope, prices, features, security guarantees, training, support or services that aren't stated in the context. If the client asks for a timeline or price, say we'll confirm it in the proposal and add [confirm: ...]. Only offer services listed in About Me.",
     ]) {
@@ -120,4 +120,20 @@ test('the Team prompt has none of the full/verbose length or markdown/structure 
 
 test('Team answers are capped at 250 output tokens', () => {
     assert.equal(TEAM_MAX_TOKENS, 250);
+});
+
+test('the examples are generic: no names or business from a real meeting', () => {
+    const team = buildAnswerSystemPrompt('team', 'CTX');
+    for (const word of ['Abdullah', 'Areesha', 'salon', 'not that educated']) assert.ok(!team.toLowerCase().includes(word.toLowerCase()), word);
+});
+
+test('the Team screenshot prompt uses the adaptive length, not the old fixed 2-4 sentences', () => {
+    assert.ok(
+        TEAM_SCREENSHOT_PROMPT.includes(
+            'two or three sentences for a normal reply, up to about 120 words only when explaining how something works. Never longer.'
+        )
+    );
+    assert.ok(!TEAM_SCREENSHOT_PROMPT.includes('2-4'));
+    assert.ok(!TEAM_SCREENSHOT_PROMPT.includes('60 words'));
+    assert.ok(TEAM_SCREENSHOT_PROMPT.includes('no code, no markdown, no lists'));
 });
