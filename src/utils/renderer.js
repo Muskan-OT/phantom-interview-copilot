@@ -6,6 +6,8 @@ let screenshotInterval = null;
 let audioContext = null;
 let audioProcessor = null;
 let micAudioProcessor = null;
+let micStreamRef = null; // kept so stopCapture can release the microphone
+let micAudioContext = null;
 let audioBuffer = [];
 const SAMPLE_RATE = 24000;
 const AUDIO_CHUNK_DURATION = 0.1; // seconds
@@ -161,8 +163,12 @@ function arrayBufferToBase64(buffer) {
 
 // Meeting-style profiles have their own context form (AI Context tab); everything else uses the
 // interview résumé prompt. No fallback between them — résumé framing would mislead a meeting.
+const MEETING_STYLE_PROFILES = new Set(['meeting', 'sales', 'team']);
+// Profiles whose live session needs the microphone regardless of the Audio Mode setting.
+const MIC_REQUIRED_PROFILES = new Set(['team']);
+
 function getCustomPromptForProfile(prefs, profile) {
-    if (profile === 'meeting' || profile === 'sales') {
+    if (MEETING_STYLE_PROFILES.has(profile)) {
         return (prefs.profilePrompts && prefs.profilePrompts[profile]) || '';
     }
     return prefs.customPrompt || '';
@@ -224,13 +230,22 @@ ipcRenderer.on('update-status', (event, status) => {
     phantom.setStatus(status);
 });
 
-async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'medium') {
+// The team profile depends on the mic channel; tell the user if it couldn't be opened.
+function warnIfMicRequired(profile) {
+    if (MIC_REQUIRED_PROFILES.has(profile)) {
+        phantom.setStatus('Microphone unavailable — Team Meeting will only hear the call (check mic permission)');
+    }
+}
+
+async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'medium', profile = null) {
     // Store the image quality for manual screenshots
     currentImageQuality = imageQuality;
 
     // Refresh preferences cache
     await loadPreferencesCache();
     const audioMode = preferencesCache.audioMode || 'speaker_only';
+    // The team profile always needs the mic: it goes to its own channel so the AI knows what you said.
+    const captureMic = audioMode === 'mic_only' || audioMode === 'both' || MIC_REQUIRED_PROFILES.has(profile);
 
     try {
         if (isMacOS) {
@@ -255,7 +270,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
 
             console.log('macOS screen capture started - audio handled by SystemAudioDump');
 
-            if (audioMode === 'mic_only' || audioMode === 'both') {
+            if (captureMic) {
                 let micStream = null;
                 try {
                     micStream = await navigator.mediaDevices.getUserMedia({
@@ -272,6 +287,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
                     setupLinuxMicProcessing(micStream);
                 } catch (micError) {
                     console.warn('Failed to get microphone access on macOS:', micError);
+                    warnIfMicRequired(profile);
                 }
             }
         } else if (isLinux) {
@@ -312,7 +328,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
             }
 
             // Additionally get microphone input for Linux based on audio mode
-            if (audioMode === 'mic_only' || audioMode === 'both') {
+            if (captureMic) {
                 let micStream = null;
                 try {
                     micStream = await navigator.mediaDevices.getUserMedia({
@@ -332,6 +348,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
                     setupLinuxMicProcessing(micStream);
                 } catch (micError) {
                     console.warn('Failed to get microphone access on Linux:', micError);
+                    warnIfMicRequired(profile);
                     // Continue without microphone if permission denied
                 }
             }
@@ -359,7 +376,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
             // Setup audio processing for Windows loopback audio only
             setupWindowsLoopbackProcessing();
 
-            if (audioMode === 'mic_only' || audioMode === 'both') {
+            if (captureMic) {
                 let micStream = null;
                 try {
                     micStream = await navigator.mediaDevices.getUserMedia({
@@ -376,6 +393,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
                     setupLinuxMicProcessing(micStream);
                 } catch (micError) {
                     console.warn('Failed to get microphone access on Windows:', micError);
+                    warnIfMicRequired(profile);
                 }
             }
         }
@@ -395,8 +413,9 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
 }
 
 function setupLinuxMicProcessing(micStream) {
-    // Setup microphone audio processing for Linux
-    const micAudioContext = new AudioContext({ sampleRate: SAMPLE_RATE });
+    // Setup microphone audio processing (used on every platform despite the name)
+    micStreamRef = micStream;
+    micAudioContext = new AudioContext({ sampleRate: SAMPLE_RATE });
     const micSource = micAudioContext.createMediaStreamSource(micStream);
     const micProcessor = micAudioContext.createScriptProcessor(BUFFER_SIZE, 1, 1);
 
@@ -760,10 +779,18 @@ function stopCapture() {
         audioProcessor = null;
     }
 
-    // Clean up microphone audio processor (Linux only)
+    // Clean up microphone capture (processor, its audio context, and the mic itself)
     if (micAudioProcessor) {
         micAudioProcessor.disconnect();
         micAudioProcessor = null;
+    }
+    if (micAudioContext) {
+        micAudioContext.close().catch(() => {});
+        micAudioContext = null;
+    }
+    if (micStreamRef) {
+        micStreamRef.getTracks().forEach(track => track.stop());
+        micStreamRef = null;
     }
 
     if (audioContext) {

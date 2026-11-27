@@ -931,6 +931,7 @@ export class MainView extends LitElement {
             { id: 'meeting',      label: 'Meeting',      icon: '🤝' },
             { id: 'presentation', label: 'Presentation', icon: '📊' },
             { id: 'negotiation',  label: 'Negotiation',  icon: '⚖️' },
+            { id: 'team',         label: 'Team Meeting', icon: '👥' },
             { id: 'exam',         label: 'Exam',         icon: '📝' },
         ];
         return html`

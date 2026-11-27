@@ -752,7 +752,7 @@ export class PhantomApp extends LitElement {
             }
         }
 
-        phantom.startCapture(this.selectedScreenshotInterval, this.selectedImageQuality);
+        phantom.startCapture(this.selectedScreenshotInterval, this.selectedImageQuality, this.selectedProfile);
         this.responses = [];
         this.currentResponseIndex = -1;
         this.startTime = Date.now();
@@ -1000,6 +1000,7 @@ export class PhantomApp extends LitElement {
             meeting: 'Meeting',
             presentation: 'Presentation',
             negotiation: 'Negotiation',
+            team: 'Team Meeting',
             exam: 'Exam',
         };
 

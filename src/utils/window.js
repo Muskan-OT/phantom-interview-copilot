@@ -165,6 +165,7 @@ function getDefaultKeybinds() {
         answerNow: isMac ? 'Cmd+1' : 'Ctrl+1',
         analyzePrimaryScreen: isMac ? 'Cmd+2' : 'Ctrl+2',
         discardHeard: isMac ? 'Cmd+3' : 'Ctrl+3',
+        markTeammate: isMac ? 'Cmd+4' : 'Ctrl+4',
     };
 }
 
@@ -319,6 +320,16 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
             console.error('Error discarding heard speech:', error);
         }
     }, 'discardHeard');
+
+    // Mark teammate (Team Meeting): the most recent call voice is the user's teammate (global).
+    registerShortcut(keybinds.markTeammate, () => {
+        console.log('Mark teammate shortcut triggered');
+        try {
+            require('./openai').markTeammate();
+        } catch (error) {
+            console.error('Error marking teammate:', error);
+        }
+    }, 'markTeammate');
 
     // Analyze main display: grab the primary display (the Mac's first screen) and answer from it.
     registerShortcut(keybinds.analyzePrimaryScreen, () => {

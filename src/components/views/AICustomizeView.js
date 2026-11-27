@@ -3,7 +3,8 @@ import { unifiedPageStyles } from './sharedPageStyles.js';
 
 // Profiles that use the meeting-style form (name / context / about you / goal) instead of the
 // interview résumé form. Each keeps its own values; "Your Name" is shared between them.
-const PROFILE_FORM_PROFILES = ['meeting', 'sales'];
+// The team profile adds "Your Role" and "Participants" so the AI can tell teammates from clients.
+const PROFILE_FORM_PROFILES = ['meeting', 'sales', 'team'];
 
 export class AICustomizeView extends LitElement {
     static styles = [
@@ -212,6 +213,8 @@ export class AICustomizeView extends LitElement {
     _getProfileData(profile) {
         const data = (this._profileIntake && this._profileIntake[profile]) || {};
         return {
+            yourRole: data.yourRole || '',
+            participants: data.participants || '',
             meetingContext: data.meetingContext || '',
             aboutYou: data.aboutYou || '',
             goal: data.goal || '',
@@ -219,10 +222,13 @@ export class AICustomizeView extends LitElement {
         };
     }
 
-    // Build the customPrompt used for a meeting-style session. Empty sections are left out.
+    // Build the customPrompt used for a meeting-style session. Empty sections are left out
+    // (Your Role / Participants are only ever filled in for the team profile).
     _buildProfilePrompt(name, data) {
         const parts = [];
         if (name) parts.push(`My Name: ${name} — I am the person on this call; always respond as me, in the first person.`);
+        if (data.yourRole) parts.push(`My Role in This Meeting:\n${data.yourRole}`);
+        if (data.participants) parts.push(`Participants (name — side — role):\n${data.participants}`);
         if (data.meetingContext) parts.push(`Meeting Context:\n${data.meetingContext}`);
         if (data.aboutYou) parts.push(`About Me & Experience:\n${data.aboutYou}`);
         if (data.goal) parts.push(`My Goal for This Call:\n${data.goal}\n(Steer responses toward this goal.)`);
@@ -289,15 +295,53 @@ export class AICustomizeView extends LitElement {
         `;
     }
 
+    // Team profile only: who is on the call and which side they're on.
+    _renderTeamFields(data) {
+        return html`
+            <!-- Your Role -->
+            <div class="form-group">
+                <label class="form-label">Your Role</label>
+                <input
+                    type="text"
+                    class="control full-width"
+                    style="width:100%;flex:1"
+                    placeholder="e.g. Technical lead — architecture, integrations, timelines"
+                    .value=${data.yourRole}
+                    @input=${e => this._saveProfileField('yourRole', e.target.value)}
+                />
+            </div>
+
+            <!-- Participants -->
+            <div class="form-group vertical">
+                <label class="form-label">Participants</label>
+                <textarea
+                    class="control"
+                    style="min-height:90px"
+                    placeholder=${'One per line: name — side — role\nAli — my team — business: pricing, contract, scope\nFrank — client — owner, decision maker\nMike — client — operations'}
+                    .value=${data.participants}
+                    @input=${e => this._saveProfileField('participants', e.target.value)}
+                ></textarea>
+                <div class="form-help">
+                    Your microphone is captured too, on its own channel, so the AI knows what you and your team already said.
+                    Wear headphones so the call audio doesn't leak into your mic.
+                    If your teammate joins from their own computer, press Cmd+4 (Mark Teammate Voice) right after they speak —
+                    their voice is then labeled with the first "my team" name above, and other call voices as clients.
+                </div>
+            </div>
+        `;
+    }
+
     _renderMeetingForm() {
         const profile = this.selectedProfile;
         const isSales = profile === 'sales';
+        const isTeam = profile === 'team';
         const data = this._getProfileData(profile);
+        const title = isSales ? 'Sales Call Setup' : isTeam ? 'Team Meeting Setup' : 'Meeting Setup';
 
         return html`
             <section class="surface">
                 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
-                    <div class="surface-title">${isSales ? 'Sales Call Setup' : 'Meeting Setup'}</div>
+                    <div class="surface-title">${title}</div>
                     ${this._renderSaveBadge()}
                 </div>
                 <div class="surface-subtitle">
@@ -317,6 +361,8 @@ export class AICustomizeView extends LitElement {
                             @input=${e => this._saveProfileField('yourName', e.target.value)}
                         />
                     </div>
+
+                    ${isTeam ? this._renderTeamFields(data) : ''}
 
                     <!-- Meeting Context -->
                     <div class="form-group vertical">
@@ -390,6 +436,7 @@ export class AICustomizeView extends LitElement {
             meeting: 'Business Meeting',
             presentation: 'Presentation',
             negotiation: 'Negotiation',
+            team: 'Team Client Meeting',
             exam: 'Exam Assistant',
         };
         return names[profile] || profile;
@@ -402,6 +449,7 @@ export class AICustomizeView extends LitElement {
             { value: 'meeting', label: 'Business Meeting' },
             { value: 'presentation', label: 'Presentation' },
             { value: 'negotiation', label: 'Negotiation' },
+            { value: 'team', label: 'Team Client Meeting' },
             { value: 'exam', label: 'Exam Assistant' },
         ];
 

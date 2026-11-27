@@ -252,6 +252,7 @@ export class CustomizeView extends LitElement {
             { value: 'meeting', name: 'Business Meeting' },
             { value: 'presentation', name: 'Presentation' },
             { value: 'negotiation', name: 'Negotiation' },
+            { value: 'team', name: 'Team Client Meeting' },
             { value: 'exam', name: 'Exam Assistant' },
         ];
     }
@@ -309,6 +310,7 @@ export class CustomizeView extends LitElement {
             answerNow: isMac ? 'Cmd+1' : 'Ctrl+1',
             analyzePrimaryScreen: isMac ? 'Cmd+2' : 'Ctrl+2',
             discardHeard: isMac ? 'Cmd+3' : 'Ctrl+3',
+            markTeammate: isMac ? 'Cmd+4' : 'Ctrl+4',
         };
     }
 
@@ -324,6 +326,11 @@ export class CustomizeView extends LitElement {
                 key: 'discardHeard',
                 name: 'Discard Heard Speech',
                 description: 'Throw away everything heard since the last answer so it is never sent to the AI (works from any app)',
+            },
+            {
+                key: 'markTeammate',
+                name: 'Mark Teammate Voice',
+                description: 'Team Meeting: press right after your teammate speaks so the AI labels their voice by name (works from any app)',
             },
             { key: 'analyzeScreen', name: 'Analyze Screen', description: 'Capture the screen and generate an answer (works from any app)' },
             {

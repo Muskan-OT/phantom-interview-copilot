@@ -598,6 +598,7 @@ export class AssistantView extends LitElement {
             meeting: 'Business Meeting',
             presentation: 'Presentation',
             negotiation: 'Negotiation',
+            team: 'Team Client Meeting',
             exam: 'Exam Assistant',
         };
     }

@@ -12,6 +12,7 @@ const { saveDebugAudio } = require('../audioUtils');
 const { getApiKey, getClaudeApiKey, getDeepgramApiKey, getPreferences, updatePreference, saveSession, getSession } = require('../storage');
 const { streamClaudeScreenAnswer, describeClaudeError, CLAUDE_MODEL } = require('./claude');
 const { handleRendererEvent: handleMirrorEvent } = require('./mobileMirror');
+const { StereoMixer, LabeledTranscript, MIC_CHANNEL, CALL_CHANNEL, teammateNameFromParticipants } = require('./teamAudio');
 
 // "Mini" OpenAI model, as requested. Speech-to-text is handled by Deepgram (see below);
 // answers are written by a capable mini chat model so they are complete, correct, and competitive.
@@ -147,6 +148,24 @@ function getCurrentSessionData() {
 
 // ============ Answer generation (Chat Completions) ============
 
+// Extra rules for the Team Client Meeting profile. The transcript arrives as speaker-labeled lines
+// (see teamAudio.js); these rules take priority over the interview-oriented rules in the main prompt.
+const TEAM_MEETING_RULES = `TEAM CLIENT MEETING MODE — the user is in a client meeting together with one or more teammates. These rules take priority over the answer-length, answer-structure, reading-script, and "treat every question as standalone" rules above.
+
+HOW THE TRANSCRIPT IS LABELED:
+- Every line starts with a speaker label. "Me" lines are the user's own microphone — what the user already said; they are context only, never answer them. "Call-N" lines come from the call audio: the client side plus the user's teammate, who joins from their own computer. The number N separates different voices on the call. Labels can occasionally be wrong when people talk over each other.
+- Work out who each call voice is (teammate or client) from the Participants list and the user's role in the context below, plus names, roles and topics mentioned in the conversation.
+- Once the user has marked their teammate's voice, call lines are labeled by name instead: "<Name> (teammate): …" and "Client-N: …". These are strong hints, not certainties — voice separation sometimes merges two people into one label. What a line says outranks its label: a line that addresses the user by name or asks about the user's work, projects or experience is a question TO the user, whatever its label.
+
+WHAT TO DO:
+- ALWAYS give the user a complete, ready-to-say reply, every time they ask. Never answer with a placeholder, a note that someone else is handling it, or a refusal to respond — the user decides whether they speak or let their teammate answer. Speak in the first person as the user.
+- Reply to the latest client question or point in the transcript, even if it falls in the teammate's area (business, pricing, contract). If the teammate already answered it, build on their answer — agree with it and add a relevant detail from the user's own role — rather than repeating it word for word.
+- Never contradict anything a teammate has said or committed to. If something seems wrong, write "[check with <teammate name> first]" instead of disagreeing in front of the client.
+- Never invent commitments or numbers: hours, effort estimates, costs, dates, deadlines, availability, deliverables or contact details that are not in the context or already agreed in the conversation. Do not say "I estimate X hours" or "we'll definitely finish by Y" unless that figure was given. Instead say it will be confirmed — and if a teammate already promised something (e.g. "we'll send an estimate tomorrow"), point to that. Use "[confirm: …]" for anything the user must decide on the spot.
+- Keep it spoken and short: 2-4 sentences by default. Go longer only when the client explicitly asks for a technical explanation. No headings; bullets only for real step lists.
+- Steer toward the goals in the context. When it fits, end with one short question or next step that moves toward a goal not yet reached.
+- Referring back to what was already said ("as I mentioned") is fine; don't re-pitch points already made.`;
+
 // A strong, competitive system prompt that overrides the terse built-in profile
 // prompts. This is what makes the assistant actually answer questions well and
 // write full code when asked.
@@ -158,18 +177,25 @@ function buildAnswerSystemPrompt(profile, customPrompt) {
             meeting: 'a business meeting (you assist the user)',
             presentation: 'a presentation (you assist the presenter)',
             negotiation: 'a negotiation (you assist the user)',
+            team: 'a client meeting the user attends together with their teammate(s) (you assist the user)',
         }[profile] || 'a live conversation (you assist the user)';
+
+    const teamSection = profile === TEAM_PROFILE ? `${TEAM_MEETING_RULES}\n\n` : '';
 
     // Feature 5: answer length instructions
     const lengthMode = currentAnswerLength || 'full';
+    // The team profile has its own spoken-length rule (see TEAM_MEETING_RULES); the interview-style
+    // "several paragraphs" modes would override it, so they aren't included for that profile.
     const lengthInstructions =
-        {
-            quick: 'ANSWER LENGTH MODE: quick — short everywhere, even conceptual questions: a few sentences or bullets that hit only the core point. MCQ/cognitive and coding questions are unaffected — they always follow their own rules below.',
-            full: 'ANSWER LENGTH MODE: full (DEFAULT) — for a conceptual, technical, or "explain X" question, this means genuinely thorough: several full paragraphs that actually teach the topic — the mechanism end-to-end, each key component or step named specifically, why it exists/what problem it solves, and the trade-offs or variants that matter. A 5-6 line answer to something like "explain RAG" is not acceptable at this length — that topic alone easily fills the content of 3-4 paragraphs (laid out as more, shorter script paragraphs — see READING SCRIPT below; the shorter paragraphs never mean less content). MCQ/cognitive and coding questions are unaffected — they always follow their own rules below regardless of this mode.',
-            verbose:
-                'ANSWER LENGTH MODE: verbose — even more than full: add concrete examples, comparisons to alternatives, and edge cases/pitfalls. MCQ/cognitive and coding questions are unaffected.',
-        }[lengthMode] ||
-        'ANSWER LENGTH MODE: full (DEFAULT) — for a conceptual, technical, or "explain X" question, this means genuinely thorough: several full paragraphs that actually teach the topic. MCQ/cognitive and coding questions always follow their own rules below regardless of this mode.';
+        profile === TEAM_PROFILE
+            ? 'ANSWER LENGTH MODE: spoken meeting reply — 2-4 sentences the user can say out loud, per TEAM CLIENT MEETING MODE below. This replaces every "several paragraphs" / depth instruction in this prompt.'
+            : {
+                  quick: 'ANSWER LENGTH MODE: quick — short everywhere, even conceptual questions: a few sentences or bullets that hit only the core point. MCQ/cognitive and coding questions are unaffected — they always follow their own rules below.',
+                  full: 'ANSWER LENGTH MODE: full (DEFAULT) — for a conceptual, technical, or "explain X" question, this means genuinely thorough: several full paragraphs that actually teach the topic — the mechanism end-to-end, each key component or step named specifically, why it exists/what problem it solves, and the trade-offs or variants that matter. A 5-6 line answer to something like "explain RAG" is not acceptable at this length — that topic alone easily fills the content of 3-4 paragraphs (laid out as more, shorter script paragraphs — see READING SCRIPT below; the shorter paragraphs never mean less content). MCQ/cognitive and coding questions are unaffected — they always follow their own rules below regardless of this mode.',
+                  verbose:
+                      'ANSWER LENGTH MODE: verbose — even more than full: add concrete examples, comparisons to alternatives, and edge cases/pitfalls. MCQ/cognitive and coding questions are unaffected.',
+              }[lengthMode] ||
+              'ANSWER LENGTH MODE: full (DEFAULT) — for a conceptual, technical, or "explain X" question, this means genuinely thorough: several full paragraphs that actually teach the topic. MCQ/cognitive and coding questions always follow their own rules below regardless of this mode.';
 
     return `You are a silent ghostwriter for a human candidate during ${profileLine}. You receive live transcriptions of what the OTHER person says and your job is to compose the candidate's ideal spoken response.
 
@@ -266,7 +292,7 @@ FORMAT:
 - Short paragraphs with blank lines between them, each opening with a bold anchor phrase (see READING SCRIPT above) — this applies to every answer, including explanations under code.
 - Always answer the current question directly and completely, even if a nearly identical question was asked moments ago. Never say "as I mentioned", "I already covered", "I just explained", or any similar phrase — treat every question as standalone and answer it fully from scratch.
 
-USER-PROVIDED CONTEXT (résumé, role, tech stack, goals — use this to speak as the candidate):
+${teamSection}USER-PROVIDED CONTEXT (résumé, role, tech stack, goals — use this to speak as the candidate):
 -----
 ${customPrompt || (profile === 'interview' || !profile ? '(none provided — speak as a Generative AI Engineer specialist, per the identity rule above)' : '(none provided)')}
 -----`;
@@ -783,27 +809,38 @@ const DEEPGRAM_ENDPOINTING_MS = 500;
 const DEEPGRAM_UTTERANCE_END_MS = 1000;
 // Deepgram closes idle sockets after ~10s without audio (e.g. while listening is paused).
 const DEEPGRAM_KEEPALIVE_MS = 5000;
+// linear16 at 24 kHz (must match buildDeepgramUrl) — used to track the audio clock.
+const DEEPGRAM_SAMPLE_RATE = 24000;
 // Keyterm prompting so common interview acronyms aren't misheard (e.g. "RAG" as "a drag").
-// linear16 mono at 24 kHz (must match buildDeepgramUrl) — used to track the audio clock.
-const DEEPGRAM_BYTES_PER_SECOND = 24000 * 2;
 const DEEPGRAM_KEYTERMS = ['RAG', 'LLM', 'GenAI', 'embeddings', 'vector database', 'API', 'SQL', 'AWS', 'Kubernetes', 'CI/CD'];
+
+// Team Client Meeting: the user's mic and the call audio go to Deepgram as two channels with
+// speaker diarization, so the transcript says who (which side) said what. Other profiles are mono.
+const TEAM_PROFILE = 'team';
+function isMultichannelProfile(profile) {
+    return profile === TEAM_PROFILE;
+}
 
 // English uses the English model (with keyterms); any other language uses Nova-3's
 // multilingual mode, which also handles code-switching with English.
-function buildDeepgramUrl(language) {
+function buildDeepgramUrl(language, { multichannel = false } = {}) {
     const isEnglish = !language || language.toLowerCase().startsWith('en');
     const params = new URLSearchParams({
         model: DEEPGRAM_MODEL,
         language: isEnglish ? 'en' : 'multi',
         encoding: 'linear16',
-        sample_rate: '24000',
-        channels: '1',
+        sample_rate: String(DEEPGRAM_SAMPLE_RATE),
+        channels: multichannel ? '2' : '1',
         punctuate: 'true',
         smart_format: 'true',
         interim_results: 'true',
         endpointing: String(DEEPGRAM_ENDPOINTING_MS),
         utterance_end_ms: String(DEEPGRAM_UTTERANCE_END_MS),
     });
+    if (multichannel) {
+        params.set('multichannel', 'true');
+        params.set('diarize', 'true');
+    }
     if (isEnglish) {
         for (const term of DEEPGRAM_KEYTERMS) params.append('keyterm', term);
     }
@@ -813,8 +850,15 @@ function buildDeepgramUrl(language) {
 // Wraps the Deepgram WebSocket and exposes a small interface the rest of the
 // app relies on: { sendAudio, close }.
 class DeepgramSession {
-    constructor(ws) {
+    constructor(ws, { multichannel = false } = {}) {
         this.ws = ws;
+        this.multichannel = multichannel;
+        this.bytesPerSecond = DEEPGRAM_SAMPLE_RATE * 2 * (multichannel ? 2 : 1);
+        // Multichannel only: mic + call audio are interleaved into one stereo stream, and the
+        // transcript is kept as speaker-labeled segments instead of plain text.
+        this.mixer = multichannel ? new StereoMixer({ sampleRate: DEEPGRAM_SAMPLE_RATE, onFrame: frame => this._sendRaw(frame) }) : null;
+        this.labeled = multichannel ? new LabeledTranscript() : null;
+        this.finalizedChannels = new Set();
         // Finalized segments of the utterance currently being spoken.
         this.finalSegments = [];
         // Latest not-yet-final words, so "answer now" can include speech Deepgram hasn't finalized.
@@ -824,8 +868,10 @@ class DeepgramSession {
         this.onFinalize = null;
         // Seconds of audio sent on this socket — the same clock as Deepgram's word timestamps.
         this.audioSecondsSent = 0;
-        // Words that started before this audio time were discarded by the user and must not come back.
+        // Words that started before this audio time were discarded or already answered and must not come back.
         this.discardCutoff = 0;
+        // End (audio seconds) of the furthest result Deepgram has reported, interim or final.
+        this.lastResultEnd = 0;
         this.keepAliveTimer = setInterval(() => {
             if (Date.now() - this.lastAudioAt >= DEEPGRAM_KEEPALIVE_MS) this._sendJson({ type: 'KeepAlive' });
         }, DEEPGRAM_KEEPALIVE_MS);
@@ -838,19 +884,44 @@ class DeepgramSession {
         }
     }
 
-    sendAudio(base64Pcm16) {
-        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-            const chunk = Buffer.from(base64Pcm16, 'base64');
-            this.ws.send(chunk);
-            this.audioSecondsSent += chunk.length / DEEPGRAM_BYTES_PER_SECOND;
-            this.lastAudioAt = Date.now();
-        }
+    // `source` is 'system' (call audio) or 'mic'. Mono sessions send every chunk as-is, exactly
+    // as before; multichannel sessions route each source to its own channel.
+    sendAudio(base64Pcm16, source = 'system') {
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+        const chunk = Buffer.from(base64Pcm16, 'base64');
+        if (this.mixer) this.mixer.push(source === 'mic' ? MIC_CHANNEL : CALL_CHANNEL, chunk);
+        else this._sendRaw(chunk);
+    }
+
+    _sendRaw(chunk) {
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+        this.ws.send(chunk);
+        this.audioSecondsSent += chunk.length / this.bytesPerSecond;
+        this.lastAudioAt = Date.now();
+    }
+
+    // Everything heard since the last answer (plain text, or "Label: text" lines when multichannel).
+    heardText() {
+        if (this.labeled) return this.labeled.text();
+        return [...this.finalSegments, this.interimText]
+            .map(part => (part || '').trim())
+            .filter(Boolean)
+            .join(' ');
+    }
+
+    hasHeardFinals() {
+        return this.labeled ? this.labeled.hasFinals() : this.finalSegments.length > 0;
+    }
+
+    // Audio time up to which speech counts as "already heard" — includes audio still queued in the mixer.
+    heardUntilSeconds() {
+        return this.audioSecondsSent + (this.mixer ? this.mixer.pendingSeconds() : 0);
     }
 
     // Hands the finished utterance to the question queue.
     flushUtterance() {
-        const text = this.finalSegments.join(' ').trim();
-        this.finalSegments = [];
+        const text = this.heardText();
+        this.resetUtterance();
         if (text) {
             console.log('Transcription:', text);
             queueTranscription(text);
@@ -860,15 +931,26 @@ class DeepgramSession {
     resetUtterance() {
         this.finalSegments = [];
         this.interimText = '';
+        if (this.labeled) this.labeled.reset();
     }
 
     // Asks Deepgram to finalize everything heard so far right away instead of waiting for silence.
     finalize() {
+        if (this.mixer) this.mixer.flush();
+        this.finalizedChannels.clear();
         this._sendJson({ type: 'Finalize' });
+    }
+
+    // Multichannel: Deepgram flushes each channel separately; "answer now" is done once all have.
+    noteFinalized(channel) {
+        this.finalizedChannels.add(channel);
+        const expected = this.multichannel ? 2 : 1;
+        if (this.finalizedChannels.size >= expected && this.onFinalize) this.onFinalize();
     }
 
     close() {
         clearInterval(this.keepAliveTimer);
+        if (this.mixer) this.mixer.clear();
         try {
             // CloseStream makes Deepgram flush any remaining audio before closing.
             this._sendJson({ type: 'CloseStream' });
@@ -901,15 +983,18 @@ async function initializeDeepgramSession(apiKey, customPrompt = '', profile = 'i
         initializeNewSession(profile, customPrompt);
     }
 
+    const multichannel = isMultichannelProfile(profile);
+    if (multichannel) console.log('Deepgram: two-channel mode (mic + call, diarized) for profile', profile);
+
     return new Promise(resolve => {
         let settled = false;
-        const ws = new WebSocket(buildDeepgramUrl(currentLanguage), {
+        const ws = new WebSocket(buildDeepgramUrl(currentLanguage, { multichannel }), {
             headers: {
                 Authorization: `Token ${apiKey}`,
             },
         });
 
-        const session = new DeepgramSession(ws);
+        const session = new DeepgramSession(ws, { multichannel });
 
         ws.on('open', () => {
             console.log('Deepgram session connected');
@@ -992,10 +1077,38 @@ function transcriptAfterCutoff(message, cutoff) {
         .trim();
 }
 
+// Multichannel (team) results: same flow as mono, but segments are kept per channel/speaker.
+function handleMultichannelResult(message, session) {
+    const channel = Array.isArray(message.channel_index) ? message.channel_index[0] : 0;
+    if (!message.is_final) {
+        session.labeled.setInterim(message, session.discardCutoff);
+        if (message.channel?.alternatives?.[0]?.transcript) sendToRenderer('update-status', 'Hearing...');
+        return;
+    }
+    // Same rule as mono: a flush arriving after "answer now" gave up waiting was already answered.
+    if (message.from_finalize && !session.awaitingManual) return;
+    session.labeled.addFinal(message, session.discardCutoff);
+    if (session.awaitingManual) {
+        if (message.from_finalize) session.noteFinalized(channel);
+        return;
+    }
+    if (message.speech_final) {
+        if (AUTO_ANSWER_ENABLED) session.flushUtterance();
+        else if (session.hasHeardFinals()) sendToRenderer('update-status', 'Heard — press Answer Now to respond');
+    }
+}
+
 function handleDeepgramMessage(message, session) {
     switch (message.type) {
         // Interim results are revised until is_final; speech_final marks the end of the utterance.
         case 'Results': {
+            if (typeof message.start === 'number' && typeof message.duration === 'number') {
+                session.lastResultEnd = Math.max(session.lastResultEnd, message.start + message.duration);
+            }
+            if (session.labeled) {
+                handleMultichannelResult(message, session);
+                break;
+            }
             const text = transcriptAfterCutoff(message, session.discardCutoff);
             if (!message.is_final) {
                 session.interimText = text;
@@ -1008,7 +1121,7 @@ function handleDeepgramMessage(message, session) {
             session.interimText = '';
             if (text) session.finalSegments.push(text);
             if (session.awaitingManual) {
-                if (message.from_finalize && session.onFinalize) session.onFinalize();
+                if (message.from_finalize) session.noteFinalized(0);
                 return;
             }
             if (message.speech_final) {
@@ -1086,7 +1199,9 @@ function queueTranscription(text) {
 }
 
 // How long "answer now" waits for Deepgram to flush its last words before answering anyway.
+// Two-channel sessions need longer: Deepgram flushes each channel separately.
 const FINALIZE_TIMEOUT_MS = 400;
+const FINALIZE_TIMEOUT_MULTICHANNEL_MS = 1000;
 
 // Manual "answer now" hotkey — the only way live speech gets answered while AUTO_ANSWER_ENABLED is off.
 // Answers immediately with everything heard since the last answer, skipping the silence wait,
@@ -1113,16 +1228,19 @@ async function answerNow() {
     await new Promise(resolve => {
         session.onFinalize = resolve;
         session.finalize();
-        setTimeout(resolve, FINALIZE_TIMEOUT_MS);
+        setTimeout(resolve, session.multichannel ? FINALIZE_TIMEOUT_MULTICHANNEL_MS : FINALIZE_TIMEOUT_MS);
     });
     session.onFinalize = null;
     session.awaitingManual = false;
 
-    const question = [pendingQuestion, ...session.finalSegments, session.interimText]
+    const question = [pendingQuestion, session.heardText()]
         .map(part => (part || '').trim())
         .filter(Boolean)
-        .join(' ');
+        .join(session.multichannel ? '\n' : ' ');
     pendingQuestion = '';
+    // Words Deepgram already reported (even as interim) are now answered; if their final version
+    // arrives late it must not be added to the next question again.
+    session.discardCutoff = Math.max(session.discardCutoff, session.lastResultEnd);
     session.resetUtterance();
 
     if (!question) {
@@ -1146,12 +1264,37 @@ function discardHeard() {
         sendToRenderer('update-status', 'Discard: no live session');
         return;
     }
-    const dropped = [...session.finalSegments, session.interimText].filter(Boolean).join(' ');
+    const dropped = session.heardText().replace(/\n/g, ' | ');
     // Any word that started before now is dropped, even if Deepgram finalizes it a moment later.
-    session.discardCutoff = session.audioSecondsSent;
+    session.discardCutoff = session.heardUntilSeconds();
     session.resetUtterance();
     console.log('[Discard] Dropped heard speech:', dropped.substring(0, 80) || '(nothing)');
     sendToRenderer('update-status', 'Cleared — listening fresh');
+}
+
+// "Mark teammate" hotkey (team profile) — the most recent voice on the call is the user's teammate.
+// From then on the transcript calls that voice "<Name> (teammate)" and other call voices "Client-N".
+function markTeammate() {
+    const session = global.geminiSessionRef && global.geminiSessionRef.current;
+    if (!session || !(session instanceof DeepgramSession) || !session.labeled) {
+        sendToRenderer('update-status', 'Mark teammate: only works in a live Team Meeting session');
+        return;
+    }
+    const label = session.labeled.lastCallVoice();
+    if (!label) {
+        sendToRenderer('update-status', 'Mark teammate: no voice heard on the call yet');
+        return;
+    }
+    let participants = '';
+    try {
+        participants = getPreferences().profileIntake?.team?.participants || '';
+    } catch (e) {
+        // fall back to the generic name
+    }
+    const name = teammateNameFromParticipants(participants);
+    session.labeled.markTeammate(label, name);
+    console.log(`[Teammate] ${label} marked as ${name}`);
+    sendToRenderer('update-status', `Marked last call voice as ${name} (teammate)`);
 }
 
 async function attemptReconnect() {
@@ -1339,7 +1482,8 @@ function setupGeminiIpcHandlers(sessionRef) {
         if (!listeningEnabled) return { success: false, error: 'Listening is paused' };
         if (!sessionRef.current) return { success: false, error: 'No active session' };
         try {
-            sessionRef.current.sendAudio(data);
+            // Tagged as mic so the team profile puts it on its own channel; mono sessions ignore the tag.
+            sessionRef.current.sendAudio(data, 'mic');
             return { success: true };
         } catch (error) {
             return { success: false, error: error.message };
@@ -1534,6 +1678,7 @@ module.exports = {
     generateAnswer,
     answerNow,
     discardHeard,
+    markTeammate,
     generateSessionDebrief,
     killExistingSystemAudioDump,
     startMacOSAudioCapture,
