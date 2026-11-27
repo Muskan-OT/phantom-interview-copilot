@@ -89,8 +89,9 @@ function channelName(channel) {
 // Splits one Deepgram multichannel result into speaker segments { start, channel, speaker, text },
 // dropping words that started before `cutoff` (audio seconds) — the user discarded those.
 // Both channels are diarized, so `speaker` separates voices on the mic as well as on the call.
-function segmentsFromResult(message, cutoff = 0) {
-    const channel = channelName(channelOf(message));
+// `callOnly` (scripted mode, mic off): the session is mono call audio, so channel 0 is the call.
+function segmentsFromResult(message, cutoff = 0, { callOnly = false } = {}) {
+    const channel = callOnly ? 'call' : channelName(channelOf(message));
     const alt = message.channel?.alternatives?.[0];
     if (!alt) return [];
     const words = Array.isArray(alt.words) ? alt.words : [];
@@ -121,8 +122,10 @@ function segmentsFromResult(message, cutoff = 0) {
 // Labels are never stored here: they are rendered from the registry whenever text is needed, so
 // assigning a voice later relabels its earlier lines.
 class LabeledTranscript {
-    constructor(registry) {
+    // `callOnly`: scripted mode, where the only audio is the call (mono, diarized).
+    constructor(registry, { callOnly = false } = {}) {
         this.registry = registry;
+        this.callOnly = callOnly;
         this.reset();
     }
 
@@ -132,7 +135,7 @@ class LabeledTranscript {
     }
 
     _keyed(message, cutoff) {
-        return segmentsFromResult(message, cutoff).map(seg => ({
+        return segmentsFromResult(message, cutoff, { callOnly: this.callOnly }).map(seg => ({
             voiceKey: this.registry.voiceKey(seg.channel, seg.speaker),
             start: seg.start,
             text: seg.text,

@@ -13,6 +13,7 @@
 // Plain Node (no Electron) so it can be unit-tested on its own.
 
 const { normalizeParticipants, sideLabel } = require('./teamParticipants');
+const { ME_VOICE_KEY } = require('./spokenAnswers');
 
 const RECENT_WORDS = 12;
 // Speech in the first INTRO_SECONDS of an epoch is kept for "suggest assignments from introductions".
@@ -36,7 +37,10 @@ class SpeakerRegistry {
     }
 
     // A fresh Team session: epoch 1, no voices or assignments. Participants are kept.
-    startSession() {
+    // `scripted` (My mic: Off): only call voices exist, and the "This is me" participant is never
+    // assigned to a voice — the user's lines come from their answers (ME_VOICE_KEY).
+    startSession({ scripted = false } = {}) {
+        this.scripted = !!scripted;
         this.epoch = 1;
         this.voices = new Map(); // key -> voice
         this.assignments = new Map(); // key -> participantId (all epochs; old ones are frozen)
@@ -68,9 +72,11 @@ class SpeakerRegistry {
     setParticipants(rows) {
         this.participants = normalizeParticipants(rows);
         this.byId = new Map(this.participants.map(p => [p.id, p]));
-        // Drop current-epoch assignments and suggestions that point at a removed participant.
+        // Drop current-epoch assignments and suggestions that point at a removed participant (or, in
+        // scripted mode, at "me").
         for (const [key, pid] of this.assignments) {
-            if (this._isCurrent(key) && !this.byId.has(pid)) this.assignments.delete(key);
+            if (!this._isCurrent(key)) continue;
+            if (!this.byId.has(pid) || (this.scripted && this.byId.get(pid).isMe)) this.assignments.delete(key);
         }
         for (const [key, pid] of this.suggestions) {
             if (!this.byId.has(pid)) this.suggestions.delete(key);
@@ -158,6 +164,7 @@ class SpeakerRegistry {
     // Only voices detected in the current epoch can be assigned; returns false otherwise.
     assign(voiceKey, participantId) {
         if (!this._isCurrent(voiceKey) || !this.voices.has(voiceKey) || !this.byId.has(participantId)) return false;
+        if (this.scripted && this.byId.get(participantId).isMe) return false;
         this.assignments.set(voiceKey, participantId);
         this.suggestions.delete(voiceKey);
         this._emit();
@@ -224,6 +231,7 @@ class SpeakerRegistry {
         for (const pair of Array.isArray(pairs) ? pairs : []) {
             if (!pair || !this._isCurrent(pair.voiceKey) || !this.voices.has(pair.voiceKey)) continue;
             if (this.assignments.has(pair.voiceKey) || !this.byId.has(pair.participantId)) continue;
+            if (this.scripted && this.byId.get(pair.participantId).isMe) continue;
             this.suggestions.set(pair.voiceKey, pair.participantId);
         }
         this._emit();
@@ -240,6 +248,10 @@ class SpeakerRegistry {
 
     // The text inside the brackets: "Sarah | CLIENT | CTO", "Ali | ME", or "UNKNOWN c2-call-3".
     labelFor(voiceKey) {
+        if (voiceKey === ME_VOICE_KEY) {
+            const me = this.participants.find(p => p.isMe);
+            return [(me && me.name) || 'Me', 'ME', me && me.role].filter(Boolean).join(' | ');
+        }
         const parsed = parseVoiceKey(voiceKey);
         if (parsed && parsed.epoch < this.epoch) return this.frozenLabels.get(voiceKey) || `UNKNOWN ${voiceKey}`;
         const p = this.byId.get(this.assignments.get(voiceKey));
@@ -265,6 +277,7 @@ class SpeakerRegistry {
         for (const [key, pid] of this.assignments) if (this._isCurrent(key)) assignedNow.add(pid);
         return {
             epoch: this.epoch,
+            scripted: this.scripted,
             participants: this.participants,
             voices: this.getVoices(),
             resetNotice: this.resetNotice,

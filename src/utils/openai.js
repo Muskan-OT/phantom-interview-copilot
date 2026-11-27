@@ -16,10 +16,14 @@ const { StereoMixer, LabeledTranscript, MIC_CHANNEL, CALL_CHANNEL } = require('.
 const { SpeakerRegistry, parseVoiceKey } = require('./speakerRegistry');
 const { normalizeParticipants, parseLegacyParticipants } = require('./teamParticipants');
 const { ReconnectPlan } = require('./reconnectPlan');
+const { SpokenAnswers, withSpokenAnswers } = require('./spokenAnswers');
+const { shouldOpenMic } = require('./micPolicy');
 
 // Team Client Meeting: which detected voice is which participant (see speakerRegistry.js).
 // Only used by the team profile; every other profile ignores it.
 const teamRegistry = new SpeakerRegistry();
+// Team scripted mode (My mic: Off): answers the user read out, waiting to become ME lines.
+const spokenAnswers = new SpokenAnswers();
 // Default speaker-panel shortcut as shown in status messages.
 const SPEAKER_PANEL_KEY = process.platform === 'darwin' ? 'Cmd+4' : 'Ctrl+4';
 
@@ -71,7 +75,11 @@ const MAX_RECONNECT_ATTEMPTS = 3;
 let transcriptionNonRetryable = null;
 const RECONNECT_DELAY = 2000;
 
+// Last overlay status sent, so a brief notice ("Last answer skipped") can tell whether it's still showing.
+let lastStatusSent = null;
+
 function sendToRenderer(channel, data) {
+    if (channel === 'update-status') lastStatusSent = data;
     handleMirrorEvent(channel, data);
     const windows = BrowserWindow.getAllWindows();
     if (windows.length > 0) {
@@ -190,6 +198,7 @@ Speaker labels are [Name | SIDE | Role]. SIDE is ME, TEAM or CLIENT, and is conf
 - TEAM speakers are colleagues. Never contradict them; build on what they said. If you disagree, write [check with <their name> first].
 - UNKNOWN speakers have not been identified. Do not assume their side. If the question came from an UNKNOWN speaker, answer it neutrally and do not reveal internal details (pricing logic, internal disagreements, margins).
 - Never attribute a statement to someone other than the labelled speaker.
+- Lines labelled ME are what I actually said in the meeting. Don't repeat points I've already made; build on them or answer what the client asked since.
 
 SAID OUT LOUD:
 - Everything you write will be said out loud to the client. Never include internal-only information (margins, internal pricing logic, internal disagreements, private notes from the context), no matter who appears to have asked.
@@ -230,6 +239,15 @@ const SOUND_HUMAN_RULES = `SOUND HUMAN, NOT AI-GENERATED (keep every keyword and
 - Be concrete and decisive. Say what you'd do, not what one "might", "could perhaps", or "would typically" do.
 - Avoid AI-sounding filler: "typically", "perhaps", "In a practical sense", "It's worth noting", "leverage", "robust", "seamless", "comprehensive", "crucial", "delve", "various", "a wide range of", "plays a key role", "orchestrate", "In summary".
 - No dramatic openers, no restating the question, no stacked lists of adjectives.`;
+
+// Team screenshots: replaces the renderer's MANUAL_SCREENSHOT_PROMPT (approach/code/explanation/
+// complexity) for the Team profile only. Other profiles keep the prompt the renderer sent.
+const TEAM_SCREENSHOT_PROMPT =
+    'Look at the screen and give me what to say to the client about it, in 2-4 spoken sentences (about 60 words), plain text, no code, no markdown, no lists. If it shows code or a technical diagram, explain what it does or means in plain language. Follow the Team rules in the system prompt.';
+
+function screenshotPromptFor(profile, prompt) {
+    return profile === TEAM_PROFILE ? TEAM_SCREENSHOT_PROMPT : prompt;
+}
 
 // Team Client Meeting answers are read aloud to the client, so they ignore the answer-length setting
 // (quick/full/verbose) and the interview prompt's structure, reading-script, code and markdown rules.
@@ -599,6 +617,8 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
         return { success: false, error: 'Already answering' };
     }
     isAnswering = true;
+    // Team scripted mode: this answer becomes the user's ME line unless they discard it.
+    const spokenToken = scriptedTeamSession() ? spokenAnswers.answerStarted() : null;
 
     // Feature 3: If the coding overlay is already open, send the question to it.
     // We never auto-open it — the user controls that via the toolbar button.
@@ -768,6 +788,7 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
 
         if (lastError) {
             sendToRenderer('update-status', `Error: ${lastError}`);
+            if (spokenToken) spokenAnswers.answerFailed(spokenToken);
             isAnswering = false;
             return { success: false, error: lastError };
         }
@@ -791,6 +812,11 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
             }
         }
 
+        if (spokenToken) {
+            const session = scriptedTeamSession();
+            spokenAnswers.answerFinished(spokenToken, { text: fullText, at: session ? session.heardUntilSeconds() : 0, session });
+        }
+
         console.log('Answer completed');
         sendToRenderer('update-status', 'Listening...');
         isAnswering = false;
@@ -798,6 +824,7 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
     } catch (error) {
         console.error('Error generating answer:', error);
         sendToRenderer('update-status', 'Error: ' + error.message);
+        if (spokenToken) spokenAnswers.answerFailed(spokenToken);
         isAnswering = false;
         return { success: false, error: error.message };
     }
@@ -913,7 +940,8 @@ function isMultichannelProfile(profile) {
 
 // English uses the English model (with keyterms); any other language uses Nova-3's
 // multilingual mode, which also handles code-switching with English.
-function buildDeepgramUrl(language, { multichannel = false } = {}) {
+// `diarize` without `multichannel`: Team scripted mode, mono call audio with speaker diarization.
+function buildDeepgramUrl(language, { multichannel = false, diarize = multichannel } = {}) {
     const isEnglish = !language || language.toLowerCase().startsWith('en');
     const params = new URLSearchParams({
         model: DEEPGRAM_MODEL,
@@ -927,10 +955,8 @@ function buildDeepgramUrl(language, { multichannel = false } = {}) {
         endpointing: String(DEEPGRAM_ENDPOINTING_MS),
         utterance_end_ms: String(DEEPGRAM_UTTERANCE_END_MS),
     });
-    if (multichannel) {
-        params.set('multichannel', 'true');
-        params.set('diarize', 'true');
-    }
+    if (multichannel) params.set('multichannel', 'true');
+    if (diarize) params.set('diarize', 'true');
     if (isEnglish) {
         for (const term of DEEPGRAM_KEYTERMS) params.append('keyterm', term);
     }
@@ -940,14 +966,18 @@ function buildDeepgramUrl(language, { multichannel = false } = {}) {
 // Wraps the Deepgram WebSocket and exposes a small interface the rest of the
 // app relies on: { sendAudio, close }.
 class DeepgramSession {
-    constructor(ws, { multichannel = false } = {}) {
+    // `team`: Team Client Meeting session (speaker-labeled transcript). `micChannel`: Team with
+    // My mic On — mic + call as two channels. Team with My mic Off is scripted mode: mono call audio.
+    constructor(ws, { team = false, micChannel = team } = {}) {
         this.ws = ws;
+        const multichannel = team && micChannel;
         this.multichannel = multichannel;
+        this.scripted = team && !micChannel;
         this.bytesPerSecond = DEEPGRAM_SAMPLE_RATE * 2 * (multichannel ? 2 : 1);
-        // Multichannel only: mic + call audio are interleaved into one stereo stream, and the
-        // transcript is kept as speaker-labeled segments instead of plain text.
+        // Multichannel only: mic + call audio are interleaved into one stereo stream.
         this.mixer = multichannel ? new StereoMixer({ sampleRate: DEEPGRAM_SAMPLE_RATE, onFrame: frame => this._sendRaw(frame) }) : null;
-        this.labeled = multichannel ? new LabeledTranscript(teamRegistry) : null;
+        // Team: the transcript is kept as speaker-labeled segments instead of plain text.
+        this.labeled = team ? new LabeledTranscript(teamRegistry, { callOnly: this.scripted }) : null;
         // Team profile: assignment suggestions from introductions are requested once per connection.
         this.suggestionsRequested = false;
         this.finalizedChannels = new Set();
@@ -980,6 +1010,8 @@ class DeepgramSession {
     // as before; multichannel sessions route each source to its own channel.
     sendAudio(base64Pcm16, source = 'system') {
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+        // Scripted mode has no mic channel; mic audio must never reach Deepgram.
+        if (this.scripted && source === 'mic') return;
         const chunk = Buffer.from(base64Pcm16, 'base64');
         if (this.mixer) this.mixer.push(source === 'mic' ? MIC_CHANNEL : CALL_CHANNEL, chunk);
         else this._sendRaw(chunk);
@@ -1064,6 +1096,8 @@ async function initializeDeepgramSession(apiKey, customPrompt = '', profile = 'i
     if (!isReconnect) {
         sendToRenderer('session-initializing', true);
         sessionParams = { apiKey, customPrompt, profile, language };
+        // Team: My mic On/Off is fixed for the whole session (reconnects included).
+        if (isMultichannelProfile(profile)) sessionParams.teamMicOn = readTeamMicPreference();
         reconnectAttempts = 0;
         transcriptionNonRetryable = null;
     }
@@ -1075,12 +1109,19 @@ async function initializeDeepgramSession(apiKey, customPrompt = '', profile = 'i
         initializeNewSession(profile, customPrompt);
     }
 
-    const multichannel = isMultichannelProfile(profile);
+    const multichannel = isMultichannelProfile(profile); // Team profile
+    const micChannel = multichannel && teamMicEnabled();
     if (multichannel) {
-        console.log('Deepgram: two-channel mode (mic + call, both diarized) for profile', profile);
+        console.log(
+            micChannel
+                ? 'Deepgram: two-channel mode (mic + call, both diarized) for profile'
+                : 'Deepgram: scripted mode (My mic off — call audio only, diarized) for profile',
+            profile
+        );
         if (!isReconnect) {
             cancelTeamReconnect();
-            teamRegistry.startSession();
+            spokenAnswers.reset();
+            teamRegistry.startSession({ scripted: !micChannel });
             loadTeamParticipants();
             setTeamConnection({ state: 'connected' });
         }
@@ -1088,7 +1129,7 @@ async function initializeDeepgramSession(apiKey, customPrompt = '', profile = 'i
 
     return new Promise(resolve => {
         let settled = false;
-        const ws = new WebSocket(buildDeepgramUrl(currentLanguage, { multichannel }), {
+        const ws = new WebSocket(buildDeepgramUrl(currentLanguage, { multichannel: micChannel, diarize: multichannel }), {
             headers: {
                 Authorization: `Token ${apiKey}`,
             },
@@ -1096,7 +1137,7 @@ async function initializeDeepgramSession(apiKey, customPrompt = '', profile = 'i
             ...(multichannel && isReconnect ? { handshakeTimeout: 10000 } : {}),
         });
 
-        const session = new DeepgramSession(ws, { multichannel });
+        const session = new DeepgramSession(ws, { team: multichannel, micChannel });
 
         ws.on('open', () => {
             console.log('Deepgram session connected');
@@ -1343,17 +1384,23 @@ async function answerNow() {
     await new Promise(resolve => {
         session.onFinalize = resolve;
         session.finalize();
-        setTimeout(resolve, session.multichannel ? FINALIZE_TIMEOUT_MULTICHANNEL_MS : FINALIZE_TIMEOUT_MS);
+        setTimeout(resolve, session.labeled ? FINALIZE_TIMEOUT_MULTICHANNEL_MS : FINALIZE_TIMEOUT_MS);
     });
     session.onFinalize = null;
     session.awaitingManual = false;
 
     // Team: keep the raw voice-keyed segments; labels are rendered from them when the model is called.
-    const teamSegments = session.labeled ? session.labeled.segments() : null;
-    const question = [pendingQuestion, session.heardText()]
+    let teamSegments = session.labeled ? session.labeled.segments() : null;
+    // Scripted mode: answers the user read out since the last Answer Now go in as ME lines — but
+    // only alongside new call speech, so they're kept for later if nothing was heard.
+    if (session.scripted && teamSegments.length && spokenAnswers.hasPending()) {
+        teamSegments = withSpokenAnswers(teamSegments, spokenAnswers.take(session));
+    }
+    const heard = session.scripted ? teamRegistry.formatTranscript(teamSegments) : session.heardText();
+    const question = [pendingQuestion, heard]
         .map(part => (part || '').trim())
         .filter(Boolean)
-        .join(session.multichannel ? '\n' : ' ');
+        .join(session.labeled ? '\n' : ' ');
     pendingQuestion = '';
     // Words Deepgram already reported (even as interim) are now answered; if their final version
     // arrives late it must not be added to the next question again.
@@ -1386,7 +1433,45 @@ function discardHeard() {
     session.discardCutoff = session.heardUntilSeconds();
     session.resetUtterance();
     console.log('[Discard] Dropped heard speech:', dropped.substring(0, 80) || '(nothing)');
+    // Scripted mode: Discard before speaking means the last answer was not said.
+    if (session.scripted && spokenAnswers.skipLast()) {
+        console.log('[Discard] Last answer marked as not spoken');
+        showBriefStatus('Last answer skipped', 'Cleared — listening fresh');
+        return;
+    }
     sendToRenderer('update-status', 'Cleared — listening fresh');
+}
+
+// Shows `notice` in the overlay status for a moment, then `after` — unless something else updated the status meanwhile.
+const BRIEF_STATUS_MS = 2500;
+function showBriefStatus(notice, after) {
+    sendToRenderer('update-status', notice);
+    setTimeout(() => {
+        if (lastStatusSent === notice) sendToRenderer('update-status', after);
+    }, BRIEF_STATUS_MS);
+}
+
+// Team scripted mode (My mic: Off) — the live session, or null.
+function scriptedTeamSession() {
+    const session = global.geminiSessionRef && global.geminiSessionRef.current;
+    return session instanceof DeepgramSession && session.scripted ? session : null;
+}
+
+// The Team "My mic" toggle as saved in preferences. Default Off (scripted mode).
+function readTeamMicPreference() {
+    try {
+        return getPreferences().teamMicOn === true;
+    } catch (e) {
+        return false;
+    }
+}
+
+// My mic On/Off for the current Team session (fixed when it started), else the saved toggle.
+function teamMicEnabled() {
+    if (sessionParams && isMultichannelProfile(sessionParams.profile) && typeof sessionParams.teamMicOn === 'boolean') {
+        return sessionParams.teamMicOn;
+    }
+    return readTeamMicPreference();
 }
 
 // ============ Team speaker panel ============
@@ -1828,7 +1913,7 @@ function setupGeminiIpcHandlers(sessionRef) {
             if (buffer.length < 1000) {
                 return { success: false, error: 'Image buffer too small' };
             }
-            return await generateAnswer(null, data, prompt);
+            return await generateAnswer(null, data, screenshotPromptFor(currentProfile, prompt));
         } catch (error) {
             console.error('Error sending image:', error);
             return { success: false, error: error.message };
@@ -1984,6 +2069,11 @@ function setupGeminiIpcHandlers(sessionRef) {
     const validKey = key => typeof key === 'string' && key.length <= 32 && !!parseVoiceKey(key);
     const validId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
+    // Whether startCapture should open the microphone (Team: the My mic toggle; others: Audio Mode).
+    ipcMain.handle('capture:should-open-mic', async (event, { profile, audioMode } = {}) =>
+        shouldOpenMic({ profile: typeof profile === 'string' ? profile : null, audioMode, teamMicOn: teamMicEnabled() })
+    );
+
     ipcMain.handle('team:get-state', async () => ({ success: true, data: { ...teamRegistry.getState(), connection: teamConnection } }));
 
     ipcMain.handle('team:reconnect-now', async () => teamReconnectNow());
@@ -2056,6 +2146,8 @@ module.exports = {
     initializeDeepgramSession,
     buildAnswerSystemPrompt,
     TEAM_MAX_TOKENS,
+    TEAM_SCREENSHOT_PROMPT,
+    screenshotPromptFor,
     sendToRenderer,
     initializeNewSession,
     saveConversationTurn,

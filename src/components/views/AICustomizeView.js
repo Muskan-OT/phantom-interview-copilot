@@ -76,6 +76,7 @@ export class AICustomizeView extends LitElement {
         _intake: { state: true },
         _customInstructions: { state: true },
         _profileIntake: { state: true },
+        _teamMicOn: { state: true },
         _accordionOpen: { state: true },
         _saveBadgeVisible: { state: true },
         _uploadingResume: { state: true },
@@ -97,6 +98,7 @@ export class AICustomizeView extends LitElement {
         };
         this._customInstructions = '';
         this._profileIntake = { yourName: '' };
+        this._teamMicOn = false;
         this._accordionOpen = false;
         this._saveBadgeVisible = false;
         this._saveTimer = null;
@@ -121,6 +123,7 @@ export class AICustomizeView extends LitElement {
             this._customInstructions = prefs.customPrompt || '';
             const profileIntake = prefs.profileIntake && typeof prefs.profileIntake === 'object' ? prefs.profileIntake : {};
             this._profileIntake = { yourName: '', ...profileIntake };
+            this._teamMicOn = prefs.teamMicOn === true;
             this.requestUpdate();
             await this._migrateTeamParticipants();
         } catch (error) {
@@ -382,6 +385,27 @@ export class AICustomizeView extends LitElement {
     // Team profile only: who is on the call and which side they're on.
     _renderTeamFields(data) {
         return html`
+            <!-- My mic: On (mic + call) / Off (scripted: call audio only) -->
+            <div class="form-group vertical">
+                <label class="form-label">My mic</label>
+                <select
+                    class="control"
+                    style="width:auto"
+                    aria-label="My mic"
+                    .value=${this._teamMicOn ? 'on' : 'off'}
+                    @change=${e => this._setTeamMic(e.target.value === 'on')}
+                >
+                    <option value="off" ?selected=${!this._teamMicOn}>Off (scripted)</option>
+                    <option value="on" ?selected=${this._teamMicOn}>On</option>
+                </select>
+                <div class="form-help">
+                    ${this._teamMicOn
+                        ? 'Your microphone is captured on its own channel next to the call audio.'
+                        : 'Only the call audio is captured; your microphone is never opened. The answers you read out count as what you said: each one goes into the transcript as your line on the next Answer Now, unless you press Discard before speaking.'}
+                    Takes effect when the next session starts.
+                </div>
+            </div>
+
             <!-- Your Role -->
             <div class="form-group">
                 <label class="form-label">Your Role</label>
@@ -465,9 +489,11 @@ export class AICustomizeView extends LitElement {
                     ? html`<div class="form-help" style="color:var(--warning)">Tick "This is me" on exactly one row.</div>`
                     : ''}
                 <div class="form-help">
-                    Your microphone is captured on its own channel, and voices on both the mic and the call are told apart automatically.
+                    ${this._teamMicOn
+                        ? "Voices on both the mic and the call are told apart automatically. Wear headphones so the call audio doesn't leak into your mic."
+                        : 'Voices on the call are told apart automatically. "This is me" is never assigned to a voice in scripted mode.'}
                     During the call, press ${/Mac/i.test(navigator.platform || '') ? 'Cmd+4' : 'Ctrl+4'} to open the speaker panel and assign each voice to a person here.
-                    Until you do, a voice reaches the AI as UNKNOWN. Wear headphones so the call audio doesn't leak into your mic.
+                    Until you do, a voice reaches the AI as UNKNOWN.
                 </div>
             </div>
         `;
@@ -555,6 +581,16 @@ export class AICustomizeView extends LitElement {
                 )}
             </section>
         `;
+    }
+
+    async _setTeamMic(on) {
+        this._teamMicOn = on;
+        try {
+            await phantom.storage.updatePreference('teamMicOn', on);
+            this._showSaveBadge();
+        } catch (error) {
+            console.error('Error saving My mic setting:', error);
+        }
     }
 
     _showSaveBadge() {

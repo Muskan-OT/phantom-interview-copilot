@@ -257,7 +257,7 @@ export class SpeakerPanel extends LitElement {
         super();
         this._open = false;
         this._connection = { state: 'connected' };
-        this._state = { epoch: 0, participants: [], voices: [], resetNotice: false, previousEpochNames: [] };
+        this._state = { epoch: 0, scripted: false, participants: [], voices: [], resetNotice: false, previousEpochNames: [] };
         this._swapFrom = null;
         this._error = '';
         this._ipc = null;
@@ -426,7 +426,8 @@ export class SpeakerPanel extends LitElement {
                     >
                         <option value="" ?selected=${!voice.participantId}>Unassigned (UNKNOWN)</option>
                         ${this._state.participants
-                            .filter(p => p.name)
+                            // Scripted mode (My mic: Off): "me" is never a voice — the user's lines come from their answers.
+                            .filter(p => p.name && !(this._state.scripted && p.isMe))
                             .map(p => html`<option value=${p.id} ?selected=${p.id === voice.participantId}>${this._participantText(p)}</option>`)}
                     </select>
                     <button class="btn ${swapping && !isSwapSource ? 'primary' : ''}" @click=${() => this._onSwap(voice.key)}>
@@ -466,6 +467,7 @@ export class SpeakerPanel extends LitElement {
             <div class="bar-row">
                 <button class="bar" @click=${() => this._setOpen(!this._open)} aria-expanded=${this._open ? 'true' : 'false'}>
                     <span class="bar-title">Speakers</span>
+                    ${this._state.scripted ? html`<span title="My mic is off: your answers count as what you said">Mic off (scripted)</span>` : ''}
                     <span>${voices.length} voice${voices.length === 1 ? '' : 's'}</span>
                     ${unknown ? html`<span class="bar-unknown">${unknown} unknown</span>` : ''}
                     ${this._state.resetNotice ? html`<span class="bar-unknown">reset, reassign</span>` : ''}

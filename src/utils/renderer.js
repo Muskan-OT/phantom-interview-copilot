@@ -164,7 +164,7 @@ function arrayBufferToBase64(buffer) {
 // Meeting-style profiles have their own context form (AI Context tab); everything else uses the
 // interview résumé prompt. No fallback between them — résumé framing would mislead a meeting.
 const MEETING_STYLE_PROFILES = new Set(['meeting', 'sales', 'team']);
-// Profiles whose live session needs the microphone regardless of the Audio Mode setting.
+// Profiles whose mic, when it's turned on, carries part of the conversation (Team with My mic: On).
 const MIC_REQUIRED_PROFILES = new Set(['team']);
 
 function getCustomPromptForProfile(prefs, profile) {
@@ -230,7 +230,7 @@ ipcRenderer.on('update-status', (event, status) => {
     phantom.setStatus(status);
 });
 
-// The team profile depends on the mic channel; tell the user if it couldn't be opened.
+// Team with My mic: On depends on the mic channel; tell the user if it couldn't be opened.
 function warnIfMicRequired(profile) {
     if (MIC_REQUIRED_PROFILES.has(profile)) {
         phantom.setStatus('Microphone unavailable — Team Meeting will only hear the call (check mic permission)');
@@ -244,8 +244,16 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
     // Refresh preferences cache
     await loadPreferencesCache();
     const audioMode = preferencesCache.audioMode || 'speaker_only';
-    // The team profile always needs the mic: it goes to its own channel so the AI knows what you said.
-    const captureMic = audioMode === 'mic_only' || audioMode === 'both' || MIC_REQUIRED_PROFILES.has(profile);
+    // Other profiles follow Audio Mode. Team follows only its "My mic" toggle (Off = scripted mode,
+    // call audio only, the mic is never opened); the main process owns that setting.
+    let captureMic = audioMode === 'mic_only' || audioMode === 'both';
+    if (profile === 'team') {
+        try {
+            captureMic = (await ipcRenderer.invoke('capture:should-open-mic', { profile, audioMode })) === true;
+        } catch (e) {
+            captureMic = false;
+        }
+    }
 
     try {
         if (isMacOS) {
