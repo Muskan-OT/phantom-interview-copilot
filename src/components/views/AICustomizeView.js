@@ -122,8 +122,90 @@ export class AICustomizeView extends LitElement {
             const profileIntake = prefs.profileIntake && typeof prefs.profileIntake === 'object' ? prefs.profileIntake : {};
             this._profileIntake = { yourName: '', ...profileIntake };
             this.requestUpdate();
+            await this._migrateTeamParticipants();
         } catch (error) {
             console.error('Error loading AI customize storage:', error);
+        }
+    }
+
+    // ============ Team participants (structured rows) ============
+
+    _ipc() {
+        return window.require('electron').ipcRenderer;
+    }
+
+    // The Team profile used to keep Participants as free text. Convert it to rows once, keep the
+    // lines that couldn't be parsed so the user can fix them, and save the rows.
+    async _migrateTeamParticipants() {
+        const team = this._profileIntake.team || {};
+        if (typeof team.participants !== 'string' || !team.participants.trim()) return;
+        const result = await this._ipc().invoke(
+            'team:parse-legacy-participants',
+            team.participants,
+            this._profileIntake.yourName || '',
+            team.yourRole || ''
+        );
+        if (!result || !result.success) return;
+        this._profileIntake = {
+            ...this._profileIntake,
+            team: { ...team, participants: [], participantsUnparsed: result.data.unparsed },
+        };
+        await this._saveTeamParticipants(result.data.participants, { immediate: true });
+    }
+
+    _teamParticipants() {
+        const rows = this._profileIntake.team && this._profileIntake.team.participants;
+        return Array.isArray(rows) ? rows : [];
+    }
+
+    // Updates the rows locally right away; the main process validates and saves them (debounced
+    // while typing) and updates the live speaker registry.
+    async _saveTeamParticipants(rows, { immediate = false } = {}) {
+        this._profileIntake = { ...this._profileIntake, team: { ...(this._profileIntake.team || {}), participants: rows } };
+        if (this._participantsTimer) clearTimeout(this._participantsTimer);
+        const send = async () => {
+            this._participantsTimer = null;
+            try {
+                const result = await this._ipc().invoke('team:set-participants', this._teamParticipants());
+                if (result && result.success) this._showSaveBadge();
+                else console.error('Error saving participants:', result && result.error);
+            } catch (error) {
+                console.error('Error saving participants:', error);
+            }
+        };
+        if (immediate) await send();
+        else this._participantsTimer = setTimeout(send, 300);
+    }
+
+    _updateParticipant(id, field, value) {
+        const rows = this._teamParticipants().map(row => {
+            if (field === 'isMe') return { ...row, isMe: value ? row.id === id : row.id === id ? false : row.isMe };
+            return row.id === id ? { ...row, [field]: value } : row;
+        });
+        this._saveTeamParticipants(rows, { immediate: field === 'isMe' || field === 'side' });
+    }
+
+    _addParticipant() {
+        const rows = this._teamParticipants();
+        const random = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2);
+        const id = `p-${random.replace(/[^A-Za-z0-9]/g, '').slice(0, 8)}`;
+        this._saveTeamParticipants([...rows, { id, name: '', side: 'client', role: '', isMe: !rows.some(r => r.isMe) }], { immediate: true });
+    }
+
+    _removeParticipant(id) {
+        this._saveTeamParticipants(
+            this._teamParticipants().filter(row => row.id !== id),
+            { immediate: true }
+        );
+    }
+
+    async _dismissUnparsed() {
+        const team = { ...(this._profileIntake.team || {}), participantsUnparsed: [] };
+        this._profileIntake = { ...this._profileIntake, team };
+        try {
+            await phantom.storage.updatePreference('profileIntake', this._profileIntake);
+        } catch (error) {
+            console.error('Error saving participants:', error);
         }
     }
 
@@ -214,11 +296,13 @@ export class AICustomizeView extends LitElement {
         const data = (this._profileIntake && this._profileIntake[profile]) || {};
         return {
             yourRole: data.yourRole || '',
-            participants: data.participants || '',
             meetingContext: data.meetingContext || '',
             aboutYou: data.aboutYou || '',
             goal: data.goal || '',
             customInstructions: data.customInstructions || '',
+            // Team only: structured rows (see teamParticipants.js) and lines the migration couldn't read.
+            participants: Array.isArray(data.participants) ? data.participants : data.participants || '',
+            participantsUnparsed: Array.isArray(data.participantsUnparsed) ? data.participantsUnparsed : [],
         };
     }
 
@@ -228,7 +312,7 @@ export class AICustomizeView extends LitElement {
         const parts = [];
         if (name) parts.push(`My Name: ${name} — I am the person on this call; always respond as me, in the first person.`);
         if (data.yourRole) parts.push(`My Role in This Meeting:\n${data.yourRole}`);
-        if (data.participants) parts.push(`Participants (name — side — role):\n${data.participants}`);
+        // Team participants are not added here: the main process injects them as a structured block.
         if (data.meetingContext) parts.push(`Meeting Context:\n${data.meetingContext}`);
         if (data.aboutYou) parts.push(`About Me & Experience:\n${data.aboutYou}`);
         if (data.goal) parts.push(`My Goal for This Call:\n${data.goal}\n(Steer responses toward this goal.)`);
@@ -311,21 +395,79 @@ export class AICustomizeView extends LitElement {
                 />
             </div>
 
-            <!-- Participants -->
+            ${this._renderParticipantsEditor(data)}
+        `;
+    }
+
+    // Team participants: one row per person — name, side (team / client), role, and "this is me".
+    // Values are bound with Lit property bindings, so typed text is never treated as markup.
+    _renderParticipantsEditor(data) {
+        const rows = this._teamParticipants();
+        const meCount = rows.filter(r => r.isMe).length;
+        return html`
             <div class="form-group vertical">
                 <label class="form-label">Participants</label>
-                <textarea
-                    class="control"
-                    style="min-height:90px"
-                    placeholder=${'One per line: name — side — role\nAli — my team — business: pricing, contract, scope\nFrank — client — owner, decision maker\nMike — client — operations'}
-                    .value=${data.participants}
-                    @input=${e => this._saveProfileField('participants', e.target.value)}
-                ></textarea>
+                ${data.participantsUnparsed.length
+                    ? html`<div class="form-help" style="color:var(--warning)">
+                          These lines from your old Participants list couldn't be read. Add them as rows below, then dismiss:
+                          <ul style="margin:4px 0;padding-left:18px">
+                              ${data.participantsUnparsed.map(line => html`<li>${line}</li>`)}
+                          </ul>
+                          <button class="control" style="width:auto" @click=${() => this._dismissUnparsed()}>Dismiss</button>
+                      </div>`
+                    : ''}
+                <div style="display:flex;flex-direction:column;gap:6px;width:100%">
+                    ${rows.map(
+                        row => html`
+                            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                                <input
+                                    type="text"
+                                    class="control"
+                                    style="flex:2;min-width:110px"
+                                    placeholder="Name"
+                                    aria-label="Participant name"
+                                    .value=${row.name}
+                                    @input=${e => this._updateParticipant(row.id, 'name', e.target.value)}
+                                />
+                                <select
+                                    class="control"
+                                    style="flex:0 0 auto;width:auto"
+                                    aria-label="Side"
+                                    ?disabled=${row.isMe}
+                                    .value=${row.side}
+                                    @change=${e => this._updateParticipant(row.id, 'side', e.target.value)}
+                                >
+                                    <option value="team" ?selected=${row.side === 'team'}>My team</option>
+                                    <option value="client" ?selected=${row.side === 'client'}>Client</option>
+                                </select>
+                                <input
+                                    type="text"
+                                    class="control"
+                                    style="flex:2;min-width:110px"
+                                    placeholder="Role (e.g. CTO)"
+                                    aria-label="Participant role"
+                                    .value=${row.role}
+                                    @input=${e => this._updateParticipant(row.id, 'role', e.target.value)}
+                                />
+                                <label style="display:flex;align-items:center;gap:4px;font-size:var(--font-size-xs);white-space:nowrap">
+                                    <input type="checkbox" .checked=${row.isMe} @change=${e => this._updateParticipant(row.id, 'isMe', e.target.checked)} />
+                                    This is me
+                                </label>
+                                <button class="control" style="width:auto" title="Remove" aria-label="Remove participant" @click=${() => this._removeParticipant(row.id)}>
+                                    ✕
+                                </button>
+                            </div>
+                        `
+                    )}
+                    <button class="control" style="width:auto;align-self:flex-start" @click=${() => this._addParticipant()}>+ Add participant</button>
+                </div>
+                ${rows.length && meCount !== 1
+                    ? html`<div class="form-help" style="color:var(--warning)">Tick "This is me" on exactly one row.</div>`
+                    : ''}
                 <div class="form-help">
-                    Your microphone is captured too, on its own channel, so the AI knows what you and your team already said.
-                    Wear headphones so the call audio doesn't leak into your mic.
-                    If your teammate joins from their own computer, press Cmd+4 (Mark Teammate Voice) right after they speak —
-                    their voice is then labeled with the first "my team" name above, and other call voices as clients.
+                    Your microphone is captured on its own channel, and voices on both the mic and the call are told apart automatically.
+                    During the call, press Cmd+4 to open the speaker panel and assign each voice to a person here.
+                    Until you do, a voice reaches the AI as UNKNOWN. Wear headphones so the call audio doesn't leak into your mic.
                 </div>
             </div>
         `;

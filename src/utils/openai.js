@@ -12,7 +12,13 @@ const { saveDebugAudio } = require('../audioUtils');
 const { getApiKey, getClaudeApiKey, getDeepgramApiKey, getPreferences, updatePreference, saveSession, getSession } = require('../storage');
 const { streamClaudeScreenAnswer, describeClaudeError, CLAUDE_MODEL } = require('./claude');
 const { handleRendererEvent: handleMirrorEvent } = require('./mobileMirror');
-const { StereoMixer, LabeledTranscript, MIC_CHANNEL, CALL_CHANNEL, teammateNameFromParticipants } = require('./teamAudio');
+const { StereoMixer, LabeledTranscript, MIC_CHANNEL, CALL_CHANNEL } = require('./teamAudio');
+const { SpeakerRegistry, parseVoiceKey } = require('./speakerRegistry');
+const { normalizeParticipants, parseLegacyParticipants } = require('./teamParticipants');
+
+// Team Client Meeting: which detected voice is which participant (see speakerRegistry.js).
+// Only used by the team profile; every other profile ignores it.
+const teamRegistry = new SpeakerRegistry();
 
 // "Mini" OpenAI model, as requested. Speech-to-text is handled by Deepgram (see below);
 // answers are written by a capable mini chat model so they are complete, correct, and competitive.
@@ -95,7 +101,10 @@ function initializeNewSession(profile = null, customPrompt = null) {
     }
 }
 
-function saveConversationTurn(transcription, aiResponse) {
+// `teamSegments` (Team profile only): the raw [{ voiceKey, text }] segments behind the transcription.
+// The saved transcription is re-rendered from them, so a voice assigned later gets its name on
+// earlier lines too (old-epoch lines keep the label they had at the reconnect).
+function saveConversationTurn(transcription, aiResponse, teamSegments = null) {
     if (!currentSessionId) {
         initializeNewSession();
     }
@@ -105,15 +114,34 @@ function saveConversationTurn(transcription, aiResponse) {
         transcription: (transcription || '').trim(),
         ai_response: (aiResponse || '').trim(),
     };
+    if (teamSegments) conversationTurn.segments = teamSegments;
 
     conversationHistory.push(conversationTurn);
     console.log('Saved conversation turn:', conversationTurn);
+    sendConversationHistory(conversationTurn);
+}
 
+function sendConversationHistory(latestTurn) {
+    for (const turn of conversationHistory) {
+        if (turn.segments) turn.transcription = teamRegistry.formatTranscript(turn.segments);
+    }
     sendToRenderer('save-conversation-turn', {
         sessionId: currentSessionId,
-        turn: conversationTurn,
+        turn: latestTurn,
         fullHistory: conversationHistory,
     });
+}
+
+// Team profile: after an assignment changes, re-save history so stored transcripts show the new names.
+function refreshTeamHistory() {
+    if (currentSessionId && conversationHistory.some(turn => turn.segments)) {
+        sendConversationHistory(conversationHistory[conversationHistory.length - 1]);
+    }
+}
+
+// Chat messages for the model. Team turns keep raw segments and are labelled here, at send time.
+function renderChatMessage(message) {
+    return { role: message.role, content: message.teamSegments ? teamRegistry.formatTranscript(message.teamSegments) : message.content };
 }
 
 function saveScreenAnalysis(prompt, response, model) {
@@ -152,10 +180,16 @@ function getCurrentSessionData() {
 // (see teamAudio.js); these rules take priority over the interview-oriented rules in the main prompt.
 const TEAM_MEETING_RULES = `TEAM CLIENT MEETING MODE — the user is in a client meeting together with one or more teammates. These rules take priority over the answer-length, answer-structure, reading-script, and "treat every question as standalone" rules above.
 
-HOW THE TRANSCRIPT IS LABELED:
-- Every line starts with a speaker label. "Me" lines are the user's own microphone — what the user already said; they are context only, never answer them. "Call-N" lines come from the call audio: the client side plus the user's teammate, who joins from their own computer. The number N separates different voices on the call. Labels can occasionally be wrong when people talk over each other.
-- Work out who each call voice is (teammate or client) from the Participants list and the user's role in the context below, plus names, roles and topics mentioned in the conversation.
-- Once the user has marked their teammate's voice, call lines are labeled by name instead: "<Name> (teammate): …" and "Client-N: …". These are strong hints, not certainties — voice separation sometimes merges two people into one label. What a line says outranks its label: a line that addresses the user by name or asks about the user's work, projects or experience is a question TO the user, whatever its label.
+SPEAKER LABELS:
+Speaker labels are [Name | SIDE | Role]. SIDE is ME, TEAM or CLIENT, and is confirmed by the user, so trust it completely.
+- You write what ME says next. Speak as ME, in the first person.
+- Respond to what CLIENT speakers asked or raised. Address them by name when natural.
+- TEAM speakers are colleagues. Never contradict them; build on what they said. If you disagree, write [check with <their name> first].
+- UNKNOWN speakers have not been identified. Do not assume their side. If the question came from an UNKNOWN speaker, answer it neutrally and do not reveal internal details (pricing logic, internal disagreements, margins).
+- Never attribute a statement to someone other than the labelled speaker.
+
+SAID OUT LOUD:
+- Everything you write will be said out loud to the client. Never include internal-only information (margins, internal pricing logic, internal disagreements, private notes from the context), no matter who appears to have asked.
 
 WHAT TO DO:
 - ALWAYS give the user a complete, ready-to-say reply, every time they ask. Never answer with a placeholder, a note that someone else is handling it, or a refusal to respond — the user decides whether they speak or let their teammate answer. Speak in the first person as the user.
@@ -180,7 +214,7 @@ function buildAnswerSystemPrompt(profile, customPrompt) {
             team: 'a client meeting the user attends together with their teammate(s) (you assist the user)',
         }[profile] || 'a live conversation (you assist the user)';
 
-    const teamSection = profile === TEAM_PROFILE ? `${TEAM_MEETING_RULES}\n\n` : '';
+    const teamSection = profile === TEAM_PROFILE ? `${TEAM_MEETING_RULES}\n\n${teamRegistry.participantsBlock()}\n\n` : '';
 
     // Feature 5: answer length instructions
     const lengthMode = currentAnswerLength || 'full';
@@ -477,7 +511,9 @@ function createAnswerStreamer() {
 
 // Streams a Chat Completions answer to the renderer. `imageBase64` is optional
 // (jpeg base64) for screenshot questions.
-async function generateAnswer(questionText, imageBase64 = null, imagePrompt = null) {
+// `options.teamSegments` (Team profile, Answer Now): the raw voice-keyed segments behind questionText.
+async function generateAnswer(questionText, imageBase64 = null, imagePrompt = null, options = {}) {
+    const teamSegments = Array.isArray(options.teamSegments) && options.teamSegments.length ? options.teamSegments : null;
     const apiKey = getApiKey();
     const claudeApiKey = getClaudeApiKey();
 
@@ -539,8 +575,8 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
         ];
         chatHistory.push({ role: 'user', content: imagePrompt || questionText || '[screenshot]' });
     } else {
-        userContent = questionText;
-        chatHistory.push({ role: 'user', content: questionText });
+        userContent = teamSegments ? teamRegistry.formatTranscript(teamSegments) : questionText;
+        chatHistory.push(teamSegments ? { role: 'user', content: questionText, teamSegments } : { role: 'user', content: questionText });
     }
 
     // Keep context bounded.
@@ -559,7 +595,7 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
               { role: 'system', content: systemPrompt },
               { role: 'user', content: userContent },
           ]
-        : [{ role: 'system', content: systemPrompt }, ...chatHistory.slice(0, -1), { role: 'user', content: userContent }];
+        : [{ role: 'system', content: systemPrompt }, ...chatHistory.slice(0, -1).map(renderChatMessage), { role: 'user', content: userContent }];
 
     console.log(
         `Answering with ${useClaude ? CLAUDE_MODEL : imageBase64 ? SCREEN_MODEL : ANSWER_MODEL} [length=${currentAnswerLength}]:`,
@@ -573,8 +609,11 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
             return await streamClaudeScreenAnswer({
                 apiKey: claudeApiKey,
                 systemPrompt,
-                history: imageBase64 ? [] : chatHistory.slice(0, -1), // screenshots are standalone — see the note above messagesForApi
-                prompt: imagePrompt || questionText || 'Help me with what is on this screen. Give the complete answer.',
+                history: imageBase64 ? [] : chatHistory.slice(0, -1).map(renderChatMessage), // screenshots are standalone — see the note above messagesForApi
+                prompt:
+                    imagePrompt ||
+                    (typeof userContent === 'string' ? userContent : questionText) ||
+                    'Help me with what is on this screen. Give the complete answer.',
                 imageBase64,
                 onText: createAnswerStreamer(),
             });
@@ -687,7 +726,7 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
             if (imageBase64) {
                 saveScreenAnalysis(imagePrompt || questionText, fullText, answerModel);
             } else {
-                saveConversationTurn(questionText, fullText);
+                saveConversationTurn(questionText, fullText, teamSegments);
             }
         }
 
@@ -857,7 +896,9 @@ class DeepgramSession {
         // Multichannel only: mic + call audio are interleaved into one stereo stream, and the
         // transcript is kept as speaker-labeled segments instead of plain text.
         this.mixer = multichannel ? new StereoMixer({ sampleRate: DEEPGRAM_SAMPLE_RATE, onFrame: frame => this._sendRaw(frame) }) : null;
-        this.labeled = multichannel ? new LabeledTranscript() : null;
+        this.labeled = multichannel ? new LabeledTranscript(teamRegistry) : null;
+        // Team profile: assignment suggestions from introductions are requested once per connection.
+        this.suggestionsRequested = false;
         this.finalizedChannels = new Set();
         // Finalized segments of the utterance currently being spoken.
         this.finalSegments = [];
@@ -984,7 +1025,13 @@ async function initializeDeepgramSession(apiKey, customPrompt = '', profile = 'i
     }
 
     const multichannel = isMultichannelProfile(profile);
-    if (multichannel) console.log('Deepgram: two-channel mode (mic + call, diarized) for profile', profile);
+    if (multichannel) {
+        console.log('Deepgram: two-channel mode (mic + call, both diarized) for profile', profile);
+        if (!isReconnect) {
+            teamRegistry.startSession();
+            loadTeamParticipants();
+        }
+    }
 
     return new Promise(resolve => {
         let settled = false;
@@ -998,7 +1045,12 @@ async function initializeDeepgramSession(apiKey, customPrompt = '', profile = 'i
 
         ws.on('open', () => {
             console.log('Deepgram session connected');
-            sendToRenderer('update-status', 'Live session connected');
+            // Deepgram numbers speakers afresh on every connection, so earlier assignments can't be trusted.
+            if (multichannel && isReconnect) teamRegistry.onReconnect();
+            sendToRenderer(
+                'update-status',
+                multichannel && isReconnect ? 'Reconnected — speakers reset, reassign them (Cmd+4)' : 'Live session connected'
+            );
             isInitializingSession = false;
             if (!isReconnect) sendToRenderer('session-initializing', false);
             if (!settled) {
@@ -1088,6 +1140,7 @@ function handleMultichannelResult(message, session) {
     // Same rule as mono: a flush arriving after "answer now" gave up waiting was already answered.
     if (message.from_finalize && !session.awaitingManual) return;
     session.labeled.addFinal(message, session.discardCutoff);
+    maybeSuggestAssignments(session);
     if (session.awaitingManual) {
         if (message.from_finalize) session.noteFinalized(channel);
         return;
@@ -1233,6 +1286,8 @@ async function answerNow() {
     session.onFinalize = null;
     session.awaitingManual = false;
 
+    // Team: keep the raw voice-keyed segments; labels are rendered from them when the model is called.
+    const teamSegments = session.labeled ? session.labeled.segments() : null;
     const question = [pendingQuestion, session.heardText()]
         .map(part => (part || '').trim())
         .filter(Boolean)
@@ -1248,7 +1303,7 @@ async function answerNow() {
         return;
     }
     console.log('[AnswerNow] Answering:', question.substring(0, 80));
-    generateAnswer(question);
+    generateAnswer(question, null, null, { teamSegments });
 }
 
 // "Discard heard" hotkey — throws away everything heard since the last answer so the next
@@ -1272,29 +1327,103 @@ function discardHeard() {
     sendToRenderer('update-status', 'Cleared — listening fresh');
 }
 
-// "Mark teammate" hotkey (team profile) — the most recent voice on the call is the user's teammate.
-// From then on the transcript calls that voice "<Name> (teammate)" and other call voices "Client-N".
-function markTeammate() {
+// ============ Team speaker panel ============
+
+// Sends the registry state to the overlay. Coalesced: voices update on every final result.
+let teamStateTimer = null;
+function sendTeamState() {
+    if (teamStateTimer) return;
+    teamStateTimer = setTimeout(() => {
+        teamStateTimer = null;
+        sendTeamEvent('team:speakers-updated', teamRegistry.getState());
+    }, 250);
+}
+teamRegistry.onChange(sendTeamState);
+
+// Team events skip sendToRenderer so the phone mirror never sees them.
+function sendTeamEvent(channel, data) {
+    const windows = BrowserWindow.getAllWindows();
+    if (windows.length > 0) windows[0].webContents.send(channel, data);
+}
+
+function isTeamSessionActive() {
     const session = global.geminiSessionRef && global.geminiSessionRef.current;
-    if (!session || !(session instanceof DeepgramSession) || !session.labeled) {
-        sendToRenderer('update-status', 'Mark teammate: only works in a live Team Meeting session');
-        return;
-    }
-    const label = session.labeled.lastCallVoice();
-    if (!label) {
-        sendToRenderer('update-status', 'Mark teammate: no voice heard on the call yet');
-        return;
-    }
-    let participants = '';
+    return !!(session instanceof DeepgramSession && session.labeled);
+}
+
+// Participants live in preferences (profileIntake.team.participants). An old free-text value is
+// migrated in memory; the editor saves the migrated rows once the user opens it.
+function loadTeamParticipants() {
     try {
-        participants = getPreferences().profileIntake?.team?.participants || '';
-    } catch (e) {
-        // fall back to the generic name
+        const intake = getPreferences().profileIntake || {};
+        const raw = intake.team && intake.team.participants;
+        const rows = Array.isArray(raw)
+            ? raw
+            : parseLegacyParticipants(raw, { yourName: intake.yourName, yourRole: intake.team && intake.team.yourRole }).participants;
+        teamRegistry.setParticipants(rows);
+    } catch (error) {
+        console.error('Error loading team participants:', error);
+        teamRegistry.setParticipants([]);
     }
-    const name = teammateNameFromParticipants(participants);
-    session.labeled.markTeammate(label, name);
-    console.log(`[Teammate] ${label} marked as ${name}`);
-    sendToRenderer('update-status', `Marked last call voice as ${name} (teammate)`);
+}
+
+// Cmd+4 (team profile) — opens the speaker panel in the overlay. Voices are never assigned by hotkey.
+function openSpeakerPanel() {
+    if (!isTeamSessionActive()) {
+        sendToRenderer('update-status', 'Speaker panel: only in a live Team Meeting session');
+        return false;
+    }
+    sendTeamEvent('team:open-panel', teamRegistry.getState());
+    return true;
+}
+
+// Optional: after ~60 s of a connection, ask the answer model which voice is which participant,
+// from introductions. Results are shown as suggestions only — the user confirms each one.
+const SUGGEST_AFTER_SECONDS = 60;
+function maybeSuggestAssignments(session) {
+    if (session.suggestionsRequested || session.audioSecondsSent < SUGGEST_AFTER_SECONDS) return;
+    session.suggestionsRequested = true;
+    const apiKey = getApiKey();
+    const participants = teamRegistry.participants.filter(p => p.name);
+    const transcript = teamRegistry.introTranscript();
+    if (!apiKey || !participants.length || !transcript) return;
+    const epoch = teamRegistry.epoch;
+    requestAssignmentSuggestions(apiKey, participants, transcript)
+        .then(pairs => {
+            if (teamRegistry.epoch !== epoch) return; // reconnected meanwhile — the keys are stale
+            const count = teamRegistry.setSuggestions(pairs);
+            if (count) sendToRenderer('update-status', `Speaker suggestions ready (${count}) — confirm them in the speaker panel (Cmd+4)`);
+        })
+        .catch(error => console.error('Speaker suggestion error:', error.message));
+}
+
+async function requestAssignmentSuggestions(apiKey, participants, transcript) {
+    const people = participants.map(p => ({ id: p.id, name: p.name, side: p.isMe ? 'me' : p.side, role: p.role }));
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            model: ANSWER_MODEL,
+            temperature: 0,
+            max_tokens: 400,
+            response_format: { type: 'json_object' },
+            messages: [
+                {
+                    role: 'system',
+                    content:
+                        'You match voices in a meeting transcript to known participants. Each transcript line starts with a voice key in brackets. ' +
+                        'Only match a voice when the transcript gives clear evidence (the speaker introduces themselves, or is addressed by name and answers). ' +
+                        'Leave out any voice you are not sure about. Never guess. ' +
+                        'Reply with JSON only: {"suggestions":[{"voiceKey":"<key>","participantId":"<id>"}]}',
+                },
+                { role: 'user', content: `PARTICIPANTS:\n${JSON.stringify(people)}\n\nTRANSCRIPT:\n${transcript}` },
+            ],
+        }),
+    });
+    if (!response.ok) throw new Error(`OpenAI error: ${response.status}`);
+    const json = await response.json();
+    const parsed = JSON.parse(json.choices?.[0]?.message?.content || '{}');
+    return Array.isArray(parsed.suggestions) ? parsed.suggestions : [];
 }
 
 async function attemptReconnect() {
@@ -1317,7 +1446,7 @@ async function attemptReconnect() {
         if (session && global.geminiSessionRef) {
             global.geminiSessionRef.current = session;
             // Conversation context is preserved in chatHistory across reconnects.
-            sendToRenderer('update-status', 'Reconnected! Listening...');
+            sendToRenderer('update-status', session.labeled ? 'Reconnected — speakers reset, reassign them (Cmd+4)' : 'Reconnected! Listening...');
             return true;
         }
     } catch (error) {
@@ -1658,6 +1787,67 @@ function setupGeminiIpcHandlers(sessionRef) {
         }
     });
 
+    // ============ Team speaker panel ============
+    // Every parameter is validated here: voice keys must match "c<epoch>-mic|call-<n>", ids are
+    // short strings, and the registry itself rejects voices outside the current epoch.
+    const validKey = key => typeof key === 'string' && key.length <= 32 && !!parseVoiceKey(key);
+    const validId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
+
+    ipcMain.handle('team:get-state', async () => ({ success: true, data: teamRegistry.getState() }));
+
+    ipcMain.handle('team:assign', async (event, voiceKey, participantId) => {
+        if (!validKey(voiceKey) || !validId(participantId)) return { success: false, error: 'Invalid voice or participant' };
+        const ok = teamRegistry.assign(voiceKey, participantId);
+        if (ok) refreshTeamHistory();
+        return ok
+            ? { success: true }
+            : { success: false, error: 'That voice is from before the last reconnect, or the participant no longer exists' };
+    });
+
+    ipcMain.handle('team:unassign', async (event, voiceKey) => {
+        if (!validKey(voiceKey)) return { success: false, error: 'Invalid voice' };
+        const ok = teamRegistry.unassign(voiceKey);
+        if (ok) refreshTeamHistory();
+        return { success: ok };
+    });
+
+    ipcMain.handle('team:swap', async (event, voiceKeyA, voiceKeyB) => {
+        if (!validKey(voiceKeyA) || !validKey(voiceKeyB)) return { success: false, error: 'Invalid voice' };
+        const ok = teamRegistry.swap(voiceKeyA, voiceKeyB);
+        if (ok) refreshTeamHistory();
+        return ok ? { success: true } : { success: false, error: 'Pick two current voices, at least one of them assigned' };
+    });
+
+    ipcMain.handle('team:dismiss-reset', async () => {
+        teamRegistry.dismissReset();
+        return { success: true };
+    });
+
+    // Saves the participant rows (from the AI Context editor) and updates the live registry.
+    ipcMain.handle('team:set-participants', async (event, rows) => {
+        try {
+            if (!Array.isArray(rows)) return { success: false, error: 'Participants must be a list' };
+            const participants = normalizeParticipants(rows);
+            const intake = getPreferences().profileIntake || {};
+            updatePreference('profileIntake', { ...intake, team: { ...(intake.team || {}), participants } });
+            teamRegistry.setParticipants(participants);
+            refreshTeamHistory();
+            return { success: true, data: participants };
+        } catch (error) {
+            return { success: false, error: error.message };
+        }
+    });
+
+    // Converts an old free-text Participants value to rows; unparsed lines are returned for the user.
+    ipcMain.handle('team:parse-legacy-participants', async (event, text, yourName, yourRole) => {
+        if (typeof text !== 'string' || text.length > 20000) return { success: false, error: 'Invalid participants text' };
+        const result = parseLegacyParticipants(text, {
+            yourName: typeof yourName === 'string' ? yourName : '',
+            yourRole: typeof yourRole === 'string' ? yourRole : '',
+        });
+        return { success: true, data: result };
+    });
+
     ipcMain.handle('close-coding-overlay', async () => {
         try {
             const { closeCodingOverlay } = require('./codingOverlay');
@@ -1678,7 +1868,7 @@ module.exports = {
     generateAnswer,
     answerNow,
     discardHeard,
-    markTeammate,
+    openSpeakerPanel,
     generateSessionDebrief,
     killExistingSystemAudioDump,
     startMacOSAudioCapture,

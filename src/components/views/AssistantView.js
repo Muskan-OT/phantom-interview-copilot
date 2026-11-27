@@ -1,4 +1,5 @@
 import { html, css, LitElement } from '../../assets/lit-core-2.7.4.min.js';
+import './SpeakerPanel.js';
 
 export class AssistantView extends LitElement {
     static styles = css`
@@ -1011,6 +1012,8 @@ export class AssistantView extends LitElement {
         const isThinking = this.isAnalyzing;
 
         return html`
+            ${this.selectedProfile === 'team' ? html`<speaker-panel></speaker-panel>` : ''}
+
             ${hasResponses ? html`
                 <div class="status-pill">
                     <span class="status-dot ${isThinking ? 'thinking' : ''}"></span>

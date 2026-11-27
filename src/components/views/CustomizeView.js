@@ -329,8 +329,8 @@ export class CustomizeView extends LitElement {
             },
             {
                 key: 'markTeammate',
-                name: 'Mark Teammate Voice',
-                description: 'Team Meeting: press right after your teammate speaks so the AI labels their voice by name (works from any app)',
+                name: 'Speaker Panel',
+                description: 'Team Meeting: open the panel where you assign each detected voice to a participant (works from any app)',
             },
             { key: 'analyzeScreen', name: 'Analyze Screen', description: 'Capture the screen and generate an answer (works from any app)' },
             {

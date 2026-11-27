@@ -321,13 +321,16 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
         }
     }, 'discardHeard');
 
-    // Mark teammate (Team Meeting): the most recent call voice is the user's teammate (global).
+    // Speaker panel (Team Meeting): shows the overlay and opens the panel where voices are assigned
+    // to participants (global). The keybind id stays "markTeammate" so saved keybinds keep working.
     registerShortcut(keybinds.markTeammate, () => {
-        console.log('Mark teammate shortcut triggered');
+        console.log('Speaker panel shortcut triggered');
         try {
-            require('./openai').markTeammate();
+            if (require('./openai').openSpeakerPanel() && (!mainWindow.isVisible() || mainWindow.isMinimized())) {
+                showOnCurrentSpace(mainWindow);
+            }
         } catch (error) {
-            console.error('Error marking teammate:', error);
+            console.error('Error opening speaker panel:', error);
         }
     }, 'markTeammate');
 
