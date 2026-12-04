@@ -18,12 +18,20 @@ const { normalizeParticipants, parseLegacyParticipants, teamKeyterms } = require
 const { ReconnectPlan } = require('./reconnectPlan');
 const { SpokenAnswers, withSpokenAnswers } = require('./spokenAnswers');
 const { shouldOpenMic } = require('./micPolicy');
+const { CALL_AUDIO_STATUS, helperExitReason } = require('./callAudioWatch');
 
 // Team Client Meeting: which detected voice is which participant (see speakerRegistry.js).
 // Only used by the team profile; every other profile ignores it.
 const teamRegistry = new SpeakerRegistry();
 // Team scripted mode (My mic: Off): answers the user read out, waiting to become ME lines.
-const spokenAnswers = new SpokenAnswers();
+// A skipped answer (Discard or quick re-press) was never said, so it leaves the history sent to
+// the model too; the user turn heard before it stays.
+const spokenAnswers = new SpokenAnswers({
+    onSkip: entry => {
+        const i = chatHistory.lastIndexOf(entry);
+        if (i !== -1) chatHistory.splice(i, 1);
+    },
+});
 // Default speaker-panel shortcut as shown in status messages.
 const SPEAKER_PANEL_KEY = process.platform === 'darwin' ? 'Cmd+4' : 'Ctrl+4';
 
@@ -833,8 +841,10 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
             return { success: false, error: lastError };
         }
 
+        let answerEntry;
         if (fullText.trim()) {
-            chatHistory.push({ role: 'assistant', content: fullText.trim() });
+            answerEntry = { role: 'assistant', content: fullText.trim() };
+            chatHistory.push(answerEntry);
             if (imageBase64) {
                 saveScreenAnalysis(imagePrompt || questionText, fullText, answerModel);
             } else {
@@ -854,7 +864,7 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
 
         if (spokenToken) {
             const session = scriptedTeamSession();
-            spokenAnswers.answerFinished(spokenToken, { text: fullText, at: session ? session.heardUntilSeconds() : 0, session });
+            spokenAnswers.answerFinished(spokenToken, { text: fullText, at: session ? session.heardUntilSeconds() : 0, session, entry: answerEntry });
         }
 
         console.log('Answer completed');
@@ -1830,10 +1840,21 @@ function startMacOSAudioCapture(sessionRef) {
     return audioStartPromise;
 }
 
+// Watchdog: the helper exits on its own when the output device changes (headphones plugged in or
+// switched) or when recording permission is missing. While capture is wanted, restart it with the
+// Team reconnect backoff and say so in the status — except for a permission error, which a restart
+// can't fix: then the status says how to fix it.
+let systemAudioWanted = false;
+let systemAudioSessionRef = null;
+let systemAudioRestart = null; // { plan, timer } while restarting after an unexpected exit
+
 async function doStartMacOSAudioCapture(sessionRef) {
     if (process.platform !== 'darwin') return false;
+    systemAudioWanted = true;
+    systemAudioSessionRef = sessionRef;
     if (systemAudioProc) return true;
     await killExistingSystemAudioDump();
+    if (!systemAudioWanted) return false; // stopped while the old helper was being killed
 
     const { app } = require('electron');
     const path = require('path');
@@ -1845,11 +1866,18 @@ async function doStartMacOSAudioCapture(sessionRef) {
         systemAudioPath = path.join(__dirname, '../assets', 'SystemAudioDump');
     }
 
-    systemAudioProc = spawn(systemAudioPath, [], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env } });
-    if (!systemAudioProc.pid) {
+    const proc = spawn(systemAudioPath, [], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env } });
+    let stderrText = '';
+    proc.on('error', err => {
+        console.error('SystemAudioDump process error:', err);
+        onSystemAudioExit(proc, null, stderrText || err.message);
+    });
+    proc.on('close', code => onSystemAudioExit(proc, code, stderrText));
+    if (!proc.pid) {
         console.error('Failed to start SystemAudioDump');
         return false;
     }
+    systemAudioProc = proc;
 
     const SAMPLE_RATE = 24000;
     const BYTES_PER_SAMPLE = 2;
@@ -1858,7 +1886,13 @@ async function doStartMacOSAudioCapture(sessionRef) {
 
     let audioBuffer = Buffer.alloc(0);
 
-    systemAudioProc.stdout.on('data', data => {
+    proc.stdout.on('data', data => {
+        if (systemAudioRestart && proc === systemAudioProc) {
+            // Audio is flowing again after a restart.
+            if (systemAudioRestart.timer) clearTimeout(systemAudioRestart.timer);
+            systemAudioRestart = null;
+            showBriefStatus(CALL_AUDIO_STATUS.back, 'Listening...');
+        }
         audioBuffer = Buffer.concat([audioBuffer, data]);
         while (audioBuffer.length >= CHUNK_SIZE) {
             const chunk = audioBuffer.slice(0, CHUNK_SIZE);
@@ -1874,16 +1908,56 @@ async function doStartMacOSAudioCapture(sessionRef) {
         }
     });
 
-    systemAudioProc.stderr.on('data', data => console.error('SystemAudioDump stderr:', data.toString()));
-    systemAudioProc.on('close', () => {
-        systemAudioProc = null;
-    });
-    systemAudioProc.on('error', err => {
-        console.error('SystemAudioDump process error:', err);
-        systemAudioProc = null;
+    proc.stderr.on('data', data => {
+        const text = data.toString();
+        stderrText = (stderrText + text).slice(-1000);
+        console.error('SystemAudioDump stderr:', text);
     });
 
     return true;
+}
+
+// The helper `proc` exited (or failed to spawn). Ignored unless it is the live helper and capture
+// is still wanted — stopMacOSAudioCapture clears systemAudioProc before killing it.
+function onSystemAudioExit(proc, code, stderrText) {
+    if (proc !== systemAudioProc) return;
+    systemAudioProc = null;
+    if (!systemAudioWanted) return;
+    console.error(`SystemAudioDump exited unexpectedly (code ${code})`);
+    if (helperExitReason(stderrText) === 'permission') {
+        cancelSystemAudioRestart();
+        systemAudioWanted = false;
+        sendToRenderer('update-status', CALL_AUDIO_STATUS.permission);
+        return;
+    }
+    scheduleSystemAudioRestart();
+}
+
+function scheduleSystemAudioRestart() {
+    if (!systemAudioRestart) systemAudioRestart = { plan: new ReconnectPlan(), timer: null };
+    if (systemAudioRestart.timer) return; // a restart is already queued
+    const step = systemAudioRestart.plan.next();
+    if (!step) {
+        systemAudioRestart = null;
+        systemAudioWanted = false;
+        sendToRenderer('update-status', CALL_AUDIO_STATUS.gaveUp);
+        return;
+    }
+    console.log(`SystemAudioDump restart ${step.attempt} in ${step.delayMs}ms`);
+    sendToRenderer('update-status', CALL_AUDIO_STATUS.restarting);
+    systemAudioRestart.timer = setTimeout(async () => {
+        if (!systemAudioRestart) return;
+        systemAudioRestart.timer = null;
+        if (!systemAudioWanted) return;
+        const ok = await startMacOSAudioCapture(systemAudioSessionRef);
+        // Spawn failed outright (no exit event follows): queue the next attempt here.
+        if (!ok && systemAudioWanted && systemAudioRestart) scheduleSystemAudioRestart();
+    }, step.delayMs);
+}
+
+function cancelSystemAudioRestart() {
+    if (systemAudioRestart && systemAudioRestart.timer) clearTimeout(systemAudioRestart.timer);
+    systemAudioRestart = null;
 }
 
 function convertStereoToMono(stereoBuffer) {
@@ -1897,6 +1971,8 @@ function convertStereoToMono(stereoBuffer) {
 }
 
 function stopMacOSAudioCapture() {
+    systemAudioWanted = false;
+    cancelSystemAudioRestart();
     if (systemAudioProc) {
         systemAudioProc.kill('SIGTERM');
         systemAudioProc = null;

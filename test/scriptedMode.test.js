@@ -216,8 +216,15 @@ test('Discard before speaking: the last answer is skipped and never inserted', a
     hear(ws, 3.5, 'Anything else?');
     const third = await answerNow('That covers it.');
     assert.equal(lastUserMessage(third), '[Sarah | CLIENT | CTO]: Anything else?');
-    // Earlier turns kept their ME line in history.
-    assert.match(third.messages.at(-3).content, /\[Ali \| ME \| Tech lead\]: We can start Monday\./);
+    // History: the skipped answer is gone, the transcript heard in its turn stays (with the earlier ME line).
+    assert.deepEqual(
+        third.messages.slice(1, -1).map(m => [m.role, m.content]),
+        [
+            ['user', '[Sarah | CLIENT | CTO]: When can you start?'],
+            ['assistant', 'We can start Monday.'],
+            ['user', '[Sarah | CLIENT | CTO]: Great.\n[Ali | ME | Tech lead]: We can start Monday.\n[Sarah | CLIENT | CTO]: And the budget?'],
+        ]
+    );
 });
 
 test('Quick re-press: Answer Now within (words / 2.5) seconds means the previous answer was not said', async () => {
@@ -236,13 +243,30 @@ test('Quick re-press: Answer Now within (words / 2.5) seconds means the previous
     log.mock.restore();
     assert.equal(lastUserMessage(repressed), '[Sarah | CLIENT | CTO]: Sorry, say that again?');
     assert.ok(logged.includes('[Scripted] previous answer skipped (re-pressed after 3.0s)'), logged.join('\n'));
+    // The skipped answers are not in the history; the questions heard in their turns are. ("That covers
+    // it." from the test above was also re-pressed too soon: no time passed before this Answer Now.)
+    assert.deepEqual(
+        repressed.messages.slice(-3, -1).map(m => [m.role, m.content]),
+        [
+            ['user', '[Sarah | CLIENT | CTO]: Anything else?'],
+            ['user', '[Sarah | CLIENT | CTO]: How would logins work?'],
+        ]
+    );
 
-    // Re-pressed after enough time: the answer counts as said.
+    // Re-pressed after enough time: the answer counts as said, and stays in the history.
     mock.timers.tick(9_000);
     await sendCallAudio(1); // clock: 7s
     hear(ws, 6.5, 'Got it.');
     const later = await answerNow('OK.');
     assert.equal(lastUserMessage(later), `[Ali | ME | Tech lead]: ${twentyWords}\n[Sarah | CLIENT | CTO]: Got it.`);
+    assert.deepEqual(
+        later.messages.slice(-4, -1).map(m => [m.role, m.content]),
+        [
+            ['user', '[Sarah | CLIENT | CTO]: How would logins work?'],
+            ['user', '[Sarah | CLIENT | CTO]: Sorry, say that again?'],
+            ['assistant', twentyWords],
+        ]
+    );
 });
 
 test('Team screenshots use the Team screenshot prompt; other profiles get the renderer prompt unchanged', async () => {
@@ -261,6 +285,28 @@ test('Team screenshots use the Team screenshot prompt; other profiles get the re
     for (const profile of ['interview', 'sales', 'meeting', 'presentation', 'negotiation', 'exam']) {
         openai.initializeNewSession(profile, '');
         assert.equal(await send(), manualPrompt, profile);
+    }
+});
+
+test('other profiles: every answer stays in the history sent to the model, exactly as before', async () => {
+    sessionRef.current.close();
+    sessionRef.current = null;
+    for (const profile of ['interview', 'sales', 'meeting', 'presentation', 'negotiation', 'exam']) {
+        openai.initializeNewSession(profile, '');
+        answers.push('First answer.', 'Second answer.');
+        await invoke('send-text-message', 'First question?');
+        openai.discardHeard(); // no live session: nothing to skip
+        await invoke('send-text-message', 'Second question?');
+        const body = requests.at(-1);
+        assert.deepEqual(
+            body.messages.slice(1),
+            [
+                { role: 'user', content: 'First question?' },
+                { role: 'assistant', content: 'First answer.' },
+                { role: 'user', content: 'Second question?' },
+            ],
+            profile
+        );
     }
 });
 

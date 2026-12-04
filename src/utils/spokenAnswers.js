@@ -4,6 +4,8 @@
 // generating: after the call speech heard before that, before any call speech heard after it.
 // Answer Now pressed again sooner than the previous answer could have been read out (its word
 // count / READ_WORDS_PER_SECOND) also means it wasn't spoken.
+// A skipped answer's chat-history entry (passed to answerFinished) is handed to `onSkip`, so the
+// caller can drop it from the history sent to the model.
 // Plain Node, unit-tested.
 
 // Reading speed used for the re-press check: an answer of N words takes at least N / 2.5 seconds to say.
@@ -13,14 +15,20 @@ const READ_WORDS_PER_SECOND = 2.5;
 const ME_VOICE_KEY = 'me';
 
 class SpokenAnswers {
-    constructor({ now = () => Date.now() } = {}) {
+    constructor({ now = () => Date.now(), onSkip = () => {} } = {}) {
         this.now = now;
+        this.onSkip = onSkip;
         this.reset();
     }
 
     reset() {
-        this.pending = []; // finished answers not yet in the transcript: { text, words, at, finishedAt, session }
+        this.pending = []; // finished answers not yet in the transcript: { text, words, at, finishedAt, session, entry }
         this.generating = null; // token of the answer being generated, if any
+    }
+
+    // An answer wasn't said: hand its chat-history entry (if any) to onSkip.
+    dropped(entry) {
+        if (entry !== undefined) this.onSkip(entry);
     }
 
     // An answer started generating. Returns a token for answerFinished / answerFailed.
@@ -30,14 +38,26 @@ class SpokenAnswers {
     }
 
     // The answer finished. `at` is the audio time (seconds on `session`'s clock) when it finished.
+    // `entry` is the answer's chat-history entry, handed to onSkip if the answer turns out unsaid.
     // Returns true if it will be inserted as a ME line.
-    answerFinished(token, { text, at, session }) {
+    answerFinished(token, { text, at, session, entry }) {
         if (this.generating === token) this.generating = null;
         const clean = String(text || '')
             .replace(/\s+/g, ' ')
             .trim();
-        if (!token || token.skipped || !clean) return false;
-        this.pending.push({ text: clean, words: clean.split(' ').length, at: typeof at === 'number' ? at : 0, finishedAt: this.now(), session });
+        if (token && token.skipped) {
+            this.dropped(entry); // Discarded while still generating
+            return false;
+        }
+        if (!token || !clean) return false;
+        this.pending.push({
+            text: clean,
+            words: clean.split(' ').length,
+            at: typeof at === 'number' ? at : 0,
+            finishedAt: this.now(),
+            session,
+            entry,
+        });
         return true;
     }
 
@@ -50,6 +70,7 @@ class SpokenAnswers {
         const elapsed = (this.now() - last.finishedAt) / 1000;
         if (elapsed >= last.words / READ_WORDS_PER_SECOND) return null;
         this.pending.pop();
+        this.dropped(last.entry);
         return elapsed;
     }
 
@@ -65,7 +86,10 @@ class SpokenAnswers {
             this.generating.skipped = true;
             return true;
         }
-        return this.pending.pop() !== undefined;
+        const last = this.pending.pop();
+        if (last === undefined) return false;
+        this.dropped(last.entry);
+        return true;
     }
 
     hasPending() {

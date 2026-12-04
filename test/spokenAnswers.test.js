@@ -62,6 +62,37 @@ test('a failed or empty answer is never inserted', () => {
     assert.equal(spoken.hasPending(), false);
 });
 
+test('onSkip gets the history entry of every skipped answer, and only of those', () => {
+    let clock = 0;
+    const skipped = [];
+    const spoken = new SpokenAnswers({ now: () => clock, onSkip: entry => skipped.push(entry) });
+    const session = {};
+
+    // Discard after it finished.
+    spoken.answerFinished(spoken.answerStarted(), { text: 'Discarded after.', at: 1, session, entry: 'e1' });
+    spoken.skipLast();
+    // Discard while still generating.
+    const generating = spoken.answerStarted();
+    spoken.skipLast();
+    spoken.answerFinished(generating, { text: 'Discarded during.', at: 2, session, entry: 'e2' });
+    // Quick re-press (4 words need 1.6s; pressed after 1s).
+    spoken.answerFinished(spoken.answerStarted(), { text: 'Pressed again too soon.', at: 3, session, entry: 'e3' });
+    clock += 1000;
+    spoken.skipIfRepressedTooSoon();
+    assert.deepEqual(skipped, ['e1', 'e2', 'e3']);
+
+    // Said answers (re-pressed late enough, then taken into the transcript) are never handed over.
+    spoken.answerFinished(spoken.answerStarted(), { text: 'Said.', at: 4, session, entry: 'e4' });
+    clock += 10_000;
+    assert.equal(spoken.skipIfRepressedTooSoon(), null);
+    spoken.take(session);
+    // Neither is a failed answer, nor a skip with nothing pending.
+    const failed = spoken.answerStarted();
+    spoken.answerFailed(failed);
+    spoken.skipLast();
+    assert.deepEqual(skipped, ['e1', 'e2', 'e3']);
+});
+
 test('ordering: call speech before the answer finished comes first, speech from then on comes after', () => {
     const me = [{ voiceKey: ME_VOICE_KEY, start: 2, text: 'ME' }];
     const call = [
