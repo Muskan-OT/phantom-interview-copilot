@@ -283,6 +283,12 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
                 geminiSessionRef.current = null;
             }
 
+            // Erase here rather than only asking the page: a busy or frozen page may not answer before the quit below.
+            try {
+                storage.clearAllData();
+            } catch (error) {
+                console.error('Emergency erase failed:', error);
+            }
             sendToRenderer('clear-sensitive-data');
 
             setTimeout(() => {

@@ -349,6 +349,13 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - [ ] Answers are forced to English ([openai.js:175](src/utils/openai.js#L175)), while the stored `selectedLanguage` setting does nothing. Needs a decision: answer in the interview's language, or remove the setting.
   - [x] ~~The "get API key" links still point to Google AI Studio and Groq.~~ The visible links in [MainView.js:995](src/components/views/MainView.js#L995) already go to OpenAI and Anthropic. Done: the two uncalled Google and Groq handlers in `PhantomApp.js` are removed.
   - [ ] Saved API keys are never checked. Make one cheap test call on save and show a clear error.
+  - [x] The emergency erase (`Ctrl+Shift+E`) asked the page to erase and quit 300 ms later, whatever happened. With the page busy for 2 s, the app quit with keys and history still on disk. Done: main now erases first ([window.js](src/utils/window.js), `emergencyErase`), and still tells the page.
+  - [x] Every control was checked in the real app after S1, from an Electron script with a temp config. Shortcuts were captured instead of registered; screen capture and the AI call were stubbed, so nothing left the machine.
+    - All 13 default shortcuts register: move, hide/show, click-through, next step, previous/next answer, scroll, analyze screen and erase.
+    - Each shortcut has its effect.
+    - The buttons work: hide, minimize, close, quit, listening, answer length, and the coding overlay.
+    - `Ctrl+Shift+L` works, and a changed keybind is re-registered.
+    - The erase removes keys and history before the quit, even with the page frozen.
   - [x] `sendToRenderer` sent to `BrowserWindow.getAllWindows()[0]`. Checked: while the coding overlay is open, that is the overlay, so answers and status went to the wrong window. Done: it now picks the window showing `index.html` ([openai.js:75](src/utils/openai.js#L75)).
 
 ---
