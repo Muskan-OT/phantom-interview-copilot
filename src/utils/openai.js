@@ -674,18 +674,19 @@ function replaced(trace) {
     return { success: false, aborted: true, error: 'Replaced by a newer question' };
 }
 
-// Feature 6: Session debrief generation
+// Feature 6: Session debrief generation. Returns null when there is nothing to debrief and throws on API errors.
 async function generateSessionDebrief(convHistory, screenHistory, profile) {
-    if (!convHistory || convHistory.length === 0) {
+    if (!convHistory?.length && !screenHistory?.length) {
         return null;
     }
 
     const apiKey = getApiKey();
-    if (!apiKey) return null;
+    const claudeApiKey = getClaudeApiKey();
+    if (!apiKey && !claudeApiKey) throw new Error('Add an OpenAI or Claude API key to get a debrief');
 
     // Build a readable transcript
     let transcript = '';
-    for (const turn of convHistory) {
+    for (const turn of convHistory || []) {
         if (turn.transcription) transcript += `Q: ${turn.transcription}\n`;
         if (turn.ai_response) transcript += `A: ${turn.ai_response}\n\n`;
     }
@@ -724,38 +725,41 @@ async function generateSessionDebrief(convHistory, screenHistory, profile) {
 SESSION TRANSCRIPT:
 ${transcript}`;
 
-    try {
-        const response = await fetch('https://api.openai.com/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-                Authorization: `Bearer ${apiKey}`,
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                model: ANSWER_MODEL,
-                stream: false,
-                temperature: 0.7,
-                max_tokens: 1500,
-                messages: [
-                    { role: 'system', content: systemPrompt },
-                    { role: 'user', content: userPrompt },
-                ],
-            }),
-        });
-
-        if (!response.ok) {
-            console.error('Debrief generation error:', response.status);
-            return null;
+    if (!apiKey) {
+        try {
+            const result = await streamClaudeScreenAnswer({ apiKey: claudeApiKey, systemPrompt, history: [], prompt: userPrompt, onText: () => {} });
+            return result.text.trim() || null;
+        } catch (error) {
+            throw new Error(describeClaudeError(error));
         }
-
-        const json = await response.json();
-        const debrief = json.choices?.[0]?.message?.content?.trim() || null;
-        console.log('Session debrief generated');
-        return debrief;
-    } catch (error) {
-        console.error('Error generating debrief:', error);
-        return null;
     }
+
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+            model: ANSWER_MODEL,
+            stream: false,
+            temperature: 0.7,
+            max_tokens: 1500,
+            messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userPrompt },
+            ],
+        }),
+    });
+
+    if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(`OpenAI error ${response.status}${body.error?.message ? ': ' + body.error.message : ''}`);
+    }
+
+    const json = await response.json();
+    console.log('Session debrief generated');
+    return json.choices?.[0]?.message?.content?.trim() || null;
 }
 
 // ============ Feature 4: Whisper fallback ============
@@ -1424,8 +1428,8 @@ function setupGeminiIpcHandlers(sessionRef) {
 
     // Feature 6: Generate session debrief IPC handler
     ipcMain.handle('generate-debrief', async (event, sessionId) => {
+        const sid = sessionId || currentSessionId;
         try {
-            const sid = sessionId || currentSessionId;
             let convHistory = conversationHistory;
             let screenHistory = screenAnalysisHistory;
             let profile = currentProfile;
@@ -1461,7 +1465,7 @@ function setupGeminiIpcHandlers(sessionRef) {
             return { success: true, debrief, sessionId: sid };
         } catch (error) {
             console.error('Error generating debrief:', error);
-            return { success: false, error: error.message };
+            return { success: false, error: error.message, sessionId: sid };
         }
     });
 

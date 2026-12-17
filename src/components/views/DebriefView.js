@@ -149,6 +149,8 @@ export class DebriefView extends LitElement {
         debriefContent: { type: String },
         debriefSessionId: { type: String },
         isLoading: { type: Boolean },
+        error: { type: String },
+        onRetry: { type: Function },
     };
 
     constructor() {
@@ -157,6 +159,8 @@ export class DebriefView extends LitElement {
         this.debriefContent = null;
         this.debriefSessionId = null;
         this.isLoading = false;
+        this.error = '';
+        this.onRetry = () => {};
     }
 
     connectedCallback() {
@@ -207,6 +211,13 @@ export class DebriefView extends LitElement {
                                     <div class="dot"></div>
                                 </div>
                                 <span>Analyzing your session...</span>
+                            </div>
+                        </section>
+                    ` : this.error ? html`
+                        <section class="surface">
+                            <div class="empty-state">
+                                <span>Could not write the debrief: ${this.error}</span>
+                                <button class="btn primary" @click=${() => this.onRetry()}>Try Again</button>
                             </div>
                         </section>
                     ` : this.debriefContent ? html`

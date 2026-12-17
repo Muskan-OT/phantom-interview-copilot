@@ -352,12 +352,18 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - **Why:** `convertStereoToMono` keeps only the left channel ([openai.js:1071](src/utils/openai.js#L1071)). `SystemAudioDump` is built for arm64 only.
   - **Done when:** Both channels are averaged, and the binary is built from source as a signed universal binary.
 
-- [ ] **B7. Remaining debrief gaps**: S
+- [x] **B7. Remaining debrief gaps**: S
   - **Why:** Only OpenAI can write a debrief ([openai.js:551](src/utils/openai.js#L551)). Sessions with only screen questions never get one ([openai.js:547](src/utils/openai.js#L547)). An API error looks the same as "nothing to analyse".
   - **Done when:**
     - Whichever provider is configured writes the debrief.
     - Screen-only sessions get one.
     - Errors show a message with a retry button.
+  - **Status:** Done on `dev` (`generateSessionDebrief` in [openai.js](src/utils/openai.js), `_generateDebrief` in [PhantomApp.js](src/components/app/PhantomApp.js), [DebriefView.js](src/components/views/DebriefView.js)).
+    - The debrief uses OpenAI when that key is set, otherwise Claude, through the existing Claude client with its refusal fallback.
+    - A session with only screen answers gets a debrief. A session with nothing asked still shows the empty state.
+    - API errors are no longer returned as "no debrief". The page shows the error with a **Try Again** button, which retries the same session.
+    - [openai.test.js](src/utils/openai.test.js) covers each case with a fake Claude client and fetch. It fails if screen-only sessions are skipped again.
+    - Checked in the real app with a fake Claude client and no network: a Claude-only, screen-only session showed the error with Try Again, and the retry showed the debrief. Before the fix this session showed "No debrief available yet".
 
 - [x] **B8. The `+` key is taken system-wide**: S
   - **Why:** The analyze-screen shortcut is a bare `Plus`, plus the numpad `+` ([window.js:151](src/utils/window.js#L151), [:303](src/utils/window.js#L303)). Both are registered for the app's whole lifetime.
@@ -451,7 +457,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - [x] The résumé parser: text and Markdown files, unsupported types, and text cleanup ([resumeParser.test.js](src/utils/resumeParser.test.js)). PDF and DOCX need sample files.
     - [x] The main-window preload: channel allowlist, no leak of the real `ipcRenderer`, and no Node use in page code ([preload.test.js](src/preload.test.js), S1).
   - **Done when:** `npm test` runs them, and every B fix lands with a test.
-  - **Status:** `npm test` runs 30 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
+  - **Status:** `npm test` runs 31 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
 
 - [ ] **T3. Electron smoke test plus a latency regression check**: M
   - **Done when:** A Playwright test using `_electron.launch` checks this flow against mocked AI providers:

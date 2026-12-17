@@ -8,7 +8,26 @@ const path = require('node:path');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'phantom-openai-test-'));
 process.env.HOME = home;
 process.env.USERPROFILE = home;
-const { isAddressedToCandidate, isMeaningfulTranscript, readChatStream } = require('./openai');
+// B7: a fake Claude client, so the debrief's Claude path can be checked without the network.
+const claudeCalls = [];
+let claudeError = null;
+const claudePath = require.resolve('./claude');
+require.cache[claudePath] = {
+    id: claudePath,
+    filename: claudePath,
+    loaded: true,
+    exports: {
+        CLAUDE_MODEL: 'fake-claude',
+        describeClaudeError: error => `Claude says: ${error.message}`,
+        streamClaudeScreenAnswer: async args => {
+            claudeCalls.push(args);
+            if (claudeError) throw claudeError;
+            return { text: ' ## Session Summary\nFrom Claude ' };
+        },
+    },
+};
+const { isAddressedToCandidate, isMeaningfulTranscript, readChatStream, generateSessionDebrief } = require('./openai');
+const storage = require('../storage');
 
 test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 
@@ -66,4 +85,37 @@ test('isAddressedToCandidate answers questions and requests, and skips filler', 
 test('isMeaningfulTranscript needs at least one real word', () => {
     for (const t of ['', '  ', 'ok', '...', '?!?']) assert.strictEqual(isMeaningfulTranscript(t), false, JSON.stringify(t));
     for (const t of ['Hello', 'こんにちは', '42 apples']) assert.strictEqual(isMeaningfulTranscript(t), true, t);
+});
+
+test('the debrief uses whichever key is set, covers screen-only sessions and reports errors (B7)', async t => {
+    const realFetch = globalThis.fetch;
+    t.after(() => (globalThis.fetch = realFetch));
+    const fetchCalls = [];
+    let reply = { status: 200, body: { choices: [{ message: { content: ' ## Session Summary\nFrom OpenAI ' } }] } };
+    globalThis.fetch = async (url, init) => {
+        fetchCalls.push(JSON.parse(init.body));
+        return new Response(JSON.stringify(reply.body), { status: reply.status });
+    };
+    const screenOnly = [{ prompt: 'Answer what is on this screen', response: 'Use a hash map, O(n).' }];
+    storage.initializeStorage();
+
+    assert.strictEqual(await generateSessionDebrief([], [], 'interview'), null, 'nothing asked, nothing to debrief');
+    await assert.rejects(generateSessionDebrief([], screenOnly, 'interview'), /Add an OpenAI or Claude API key/);
+
+    storage.setClaudeApiKey('fake-claude-key');
+    assert.strictEqual(await generateSessionDebrief([], screenOnly, 'interview'), '## Session Summary\nFrom Claude');
+    assert.strictEqual(claudeCalls[0].apiKey, 'fake-claude-key');
+    assert.match(claudeCalls[0].prompt, /Use a hash map/);
+    assert.strictEqual(fetchCalls.length, 0);
+    claudeError = new Error('overloaded');
+    await assert.rejects(generateSessionDebrief([], screenOnly, 'interview'), /Claude says: overloaded/);
+
+    storage.setApiKey('fake-openai-key');
+    assert.strictEqual(
+        await generateSessionDebrief([{ transcription: 'What is a closure?', ai_response: 'A function with its scope.' }], [], 'interview'),
+        '## Session Summary\nFrom OpenAI'
+    );
+    assert.match(fetchCalls[0].messages[1].content, /Q: What is a closure\?/);
+    reply = { status: 429, body: { error: { message: 'Rate limit reached' } } };
+    await assert.rejects(generateSessionDebrief([], screenOnly, 'interview'), /OpenAI error 429: Rate limit reached/);
 });

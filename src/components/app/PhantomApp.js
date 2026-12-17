@@ -446,6 +446,7 @@ export class PhantomApp extends LitElement {
         _debriefData: { state: true },
         _debriefSessionId: { state: true },
         _debriefLoading: { state: true },
+        _debriefError: { state: true },
         _sidebarOpen: { state: true },
     };
 
@@ -477,6 +478,7 @@ export class PhantomApp extends LitElement {
         this._debriefData = null;
         this._debriefSessionId = null;
         this._debriefLoading = false;
+        this._debriefError = '';
         this._sidebarOpen = false;
 
         this._loadFromStorage();
@@ -632,6 +634,22 @@ export class PhantomApp extends LitElement {
         this.requestUpdate();
     }
 
+    // B7: an API error shows with a retry button; a session with nothing asked shows the empty state.
+    async _generateDebrief(sessionId) {
+        this._debriefLoading = true;
+        this._debriefError = '';
+        try {
+            const result = await window.electron.ipcRenderer.invoke('generate-debrief', sessionId);
+            this._debriefSessionId = result.sessionId;
+            if (result.success) this._debriefData = result.debrief || null;
+            else this._debriefError = result.error || 'The debrief could not be written';
+        } catch (error) {
+            this._debriefError = error.message;
+        } finally {
+            this._debriefLoading = false;
+        }
+    }
+
     async handleClose() {
         if (this.currentView === 'assistant') {
             phantom.stopCapture();
@@ -643,21 +661,10 @@ export class PhantomApp extends LitElement {
                 // Navigate to debrief view with loading state immediately.
                 this._debriefData = null;
                 this._debriefSessionId = null;
-                this._debriefLoading = true;
                 this.sessionActive = false;
                 this._stopTimer();
                 this.currentView = 'debrief';
-                this.requestUpdate();
-
-                // 'debrief-ready' only fires when a debrief was produced (not for screen-only
-                // sessions, no OpenAI key, or an API error), so stop the spinner either way.
-                ipcRenderer
-                    .invoke('generate-debrief', null)
-                    .catch(e => console.warn('Debrief generation failed:', e))
-                    .finally(() => {
-                        this._debriefLoading = false;
-                        this.requestUpdate();
-                    });
+                this._generateDebrief(null);
             } else {
                 this.sessionActive = false;
                 this._stopTimer();
@@ -903,6 +910,8 @@ export class PhantomApp extends LitElement {
                         .debriefContent=${this._debriefData}
                         .debriefSessionId=${this._debriefSessionId}
                         .isLoading=${this._debriefLoading}
+                        .error=${this._debriefError}
+                        .onRetry=${() => this._generateDebrief(this._debriefSessionId)}
                     ></debrief-view>
                 `;
 
