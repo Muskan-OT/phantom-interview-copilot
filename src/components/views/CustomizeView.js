@@ -186,6 +186,7 @@ export class CustomizeView extends LitElement {
         fontSize: { type: Number },
         theme: { type: String },
         screenDisplay: { type: String },
+        historyRetentionDays: { type: Number },
         displays: { type: Array },
         onProfileChange: { type: Function },
         onLanguageChange: { type: Function },
@@ -222,6 +223,7 @@ export class CustomizeView extends LitElement {
         this.theme = 'dark';
         this.screenDisplay = 'auto';
         this.displays = [];
+        this.historyRetentionDays = 0;
         this._loadFromStorage();
     }
 
@@ -239,6 +241,7 @@ export class CustomizeView extends LitElement {
             this.customPrompt = prefs.customPrompt ?? '';
             this.theme = prefs.theme ?? 'dark';
             this.screenDisplay = prefs.screenDisplay ?? 'auto';
+            this.historyRetentionDays = prefs.historyRetentionDays ?? 0;
             this.displays = (await window.electron?.ipcRenderer.invoke('get-displays')) ?? [];
             if (keybinds) {
                 this.keybinds = { ...this.getDefaultKeybinds(), ...keybinds };
@@ -363,6 +366,11 @@ export class CustomizeView extends LitElement {
     async handleCustomPromptInput(e) {
         this.customPrompt = e.target.value;
         await phantom.storage.updatePreference('customPrompt', this.customPrompt);
+    }
+
+    async handleRetentionSelect(e) {
+        this.historyRetentionDays = Number(e.target.value);
+        await phantom.storage.updatePreference('historyRetentionDays', this.historyRetentionDays);
     }
 
     async handleScreenDisplaySelect(e) {
@@ -546,6 +554,7 @@ export class CustomizeView extends LitElement {
                 selectedImageQuality: 'medium',
                 audioMode: 'speaker_only',
                 screenDisplay: 'auto',
+                historyRetentionDays: 0,
                 fontSize: 20,
                 backgroundTransparency: 0.8,
                 googleSearchEnabled: false,
@@ -569,6 +578,7 @@ export class CustomizeView extends LitElement {
             this.selectedImageQuality = defaults.selectedImageQuality;
             this.audioMode = defaults.audioMode;
             this.screenDisplay = defaults.screenDisplay;
+            this.historyRetentionDays = defaults.historyRetentionDays;
             this.fontSize = defaults.fontSize;
             this.backgroundTransparency = defaults.backgroundTransparency;
             this.googleSearchEnabled = defaults.googleSearchEnabled;
@@ -757,6 +767,16 @@ export class CustomizeView extends LitElement {
         return html`
             <section class="surface danger-surface">
                 <div class="surface-title danger">Privacy and Data</div>
+                <div class="form-group">
+                    <label class="form-label">Keep Session History</label>
+                    <select class="control" .value=${String(this.historyRetentionDays)} @change=${this.handleRetentionSelect}>
+                        <option value="0">Forever</option>
+                        <option value="7">7 days</option>
+                        <option value="30">30 days</option>
+                        <option value="90">90 days</option>
+                    </select>
+                    <div class="form-help">Older sessions are deleted when Phantom starts and when History opens. Delete or export one session from History.</div>
+                </div>
                 <div style="display:flex;gap:var(--space-sm);flex-wrap:wrap;">
                     <button class="danger-button" @click=${this.restoreAllSettings} ?disabled=${this.isRestoring}>
                         ${this.isRestoring ? 'Restoring...' : 'Restore all settings'}

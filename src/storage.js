@@ -35,6 +35,7 @@ const DEFAULT_PREFERENCES = {
     answerLength: 'full',
     screenProvider: 'openai',
     screenDisplay: 'auto', // 'auto' is the display Phantom is on, otherwise a display id
+    historyRetentionDays: 0, // U1: sessions older than this are deleted; 0 keeps them
     theme: 'dark',
 };
 
@@ -171,6 +172,7 @@ function initializeStorage() {
     }
     const encryption = keyEncryption();
     if (encryption) migratePlaintextCredentials(encryption);
+    pruneOldSessions();
 }
 
 // ============ CONFIG ============
@@ -507,7 +509,24 @@ function getSession(sessionId) {
     return readJsonFile(getSessionPath(sessionId), null);
 }
 
+// U1: deletes sessions started more than historyRetentionDays ago (the session id is its start time).
+function pruneOldSessions(now = Date.now()) {
+    const days = getPreferences().historyRetentionDays;
+    const historyDir = getHistoryDir();
+    if (!(days > 0) || !fs.existsSync(historyDir)) return 0;
+    const cutoff = now - days * 24 * 60 * 60 * 1000;
+    let deleted = 0;
+    for (const file of fs.readdirSync(historyDir)) {
+        if (/^\d{13}\.json$/.test(file) && parseInt(file, 10) < cutoff) {
+            fs.rmSync(path.join(historyDir, file), { force: true });
+            deleted++;
+        }
+    }
+    return deleted;
+}
+
 function getAllSessions() {
+    pruneOldSessions();
     const historyDir = getHistoryDir();
 
     try {
@@ -636,6 +655,7 @@ module.exports = {
     getAllSessions,
     deleteSession,
     deleteAllSessions,
+    pruneOldSessions,
 
     // Window bounds
     getWindowBounds,

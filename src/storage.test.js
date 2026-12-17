@@ -68,3 +68,22 @@ test('settings writes accept only known keys with the type of their default (S2)
     assert.strictEqual(storage.getPreferences().answerLength, 'quick', 'a rejected batch writes nothing');
     assert.strictEqual(storage.getConfig().configVersion, 1);
 });
+
+test('sessions older than the retention setting are deleted, and 0 keeps them all (U1)', () => {
+    const day = 24 * 60 * 60 * 1000;
+    const now = 1800000000000;
+    const old = String(now - 31 * day);
+    const recent = String(now - 29 * day);
+    saveSession(old, { profile: 'interview' });
+    saveSession(recent, { profile: 'interview' });
+
+    assert.strictEqual(storage.pruneOldSessions(now), 0, 'kept forever by default');
+    storage.updatePreference('historyRetentionDays', 30);
+    try {
+        assert.ok(storage.pruneOldSessions(now) >= 1);
+        assert.strictEqual(getSession(old), null);
+        assert.ok(getSession(recent), 'a session inside the window stays');
+    } finally {
+        storage.updatePreference('historyRetentionDays', 0);
+    }
+});

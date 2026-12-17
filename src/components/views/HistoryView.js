@@ -1,6 +1,7 @@
 import { html, css, LitElement } from '../../assets/lit-core-2.7.4.min.js';
 import { unifiedPageStyles } from './sharedPageStyles.js';
 import { renderSafeMarkdown } from '../../utils/safeMarkdown.js';
+import { sessionToMarkdown, sessionFileName } from '../../utils/sessionMarkdown.js';
 
 export class HistoryView extends LitElement {
     static styles = [
@@ -123,6 +124,12 @@ export class HistoryView extends LitElement {
             .detail-info {
                 color: var(--text-secondary);
                 font-size: var(--font-size-sm);
+                flex: 1;
+            }
+
+            .tab-btn.danger-confirm {
+                color: var(--danger, #e5484d);
+                border-color: var(--danger, #e5484d);
             }
 
             .tab-row {
@@ -310,6 +317,7 @@ export class HistoryView extends LitElement {
         loading: { type: Boolean },
         activeTab: { type: String },
         searchQuery: { type: String },
+        _confirmDelete: { state: true },
     };
 
     constructor() {
@@ -354,6 +362,28 @@ export class HistoryView extends LitElement {
         this.selectedSession = null;
         this.selectedSessionId = null;
         this.activeTab = 'conversation';
+        this._confirmDelete = false;
+    }
+
+    // U1: saves the open session as a Markdown file through the usual Save dialog.
+    exportSession() {
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([sessionToMarkdown(this.selectedSession)], { type: 'text/markdown' }));
+        link.download = sessionFileName(this.selectedSessionId);
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    }
+
+    // U1: the first click asks for a second one within 3 s.
+    async deleteSession() {
+        if (!this._confirmDelete) {
+            this._confirmDelete = true;
+            setTimeout(() => (this._confirmDelete = false), 3000);
+            return;
+        }
+        await phantom.storage.deleteSession(this.selectedSessionId);
+        this.closeSession();
+        await this.loadSessions();
     }
 
     handleSearchInput(e) {
@@ -536,6 +566,10 @@ export class HistoryView extends LitElement {
                     </svg>
                 </button>
                 <span class="detail-info">${this._getProfileLabel(this.selectedSession)} · ${this.formatDate(this.selectedSession.createdAt)} · ${this.formatTime(this.selectedSession.createdAt)}</span>
+                <button class="tab-btn" @click=${this.exportSession}>Export</button>
+                <button class="tab-btn ${this._confirmDelete ? 'danger-confirm' : ''}" @click=${this.deleteSession}>
+                    ${this._confirmDelete ? 'Click again to delete' : 'Delete'}
+                </button>
             </div>
             <div class="tab-row">
                 <button class="tab-btn ${this.activeTab === 'conversation' ? 'active' : ''}" @click=${() => { this.activeTab = 'conversation'; }}>

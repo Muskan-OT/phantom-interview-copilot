@@ -476,7 +476,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - [x] The résumé parser: text and Markdown files, unsupported types, and text cleanup ([resumeParser.test.js](src/utils/resumeParser.test.js)). PDF and DOCX need sample files.
     - [x] The main-window preload: channel allowlist, no leak of the real `ipcRenderer`, and no Node use in page code ([preload.test.js](src/preload.test.js), S1).
   - **Done when:** `npm test` runs them, and every B fix lands with a test.
-  - **Status:** `npm test` runs 33 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
+  - **Status:** `npm test` runs 35 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
 
 - [ ] **T3. Electron smoke test plus a latency regression check**: M
   - **Done when:** A Playwright test using `_electron.launch` checks this flow against mocked AI providers:
@@ -517,12 +517,21 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 
 ## 7. Product and UX
 
-- [ ] **U1. Data retention controls**: S/M
+- [x] **U1. Data retention controls**: S/M
   - **Why:** History stores full transcripts of the other party indefinitely.
   - **Done when:**
     - The user can set history to auto-delete after N days.
     - A single session can be deleted.
     - A session can be exported as Markdown.
+  - **Status:** Done on `dev`.
+    - Settings → Privacy and Data → **Keep Session History**: Forever (the default), 7, 30 or 90 days. Older sessions are deleted at startup and whenever History lists sessions (`pruneOldSessions` in [storage.js](src/storage.js)).
+    - A session's detail view in History has **Export**, which saves it as Markdown through the usual Save dialog ([sessionMarkdown.js](src/utils/sessionMarkdown.js)), and **Delete**, which needs a second click within 3 s.
+    - Tests: [storage.test.js](src/storage.test.js) for retention, [sessionMarkdown.test.js](src/utils/sessionMarkdown.test.js) for the export.
+    - Checked in the real app with sessions 2, 3 and 40 days old:
+      - all were kept by default;
+      - after choosing 30 days, opening History deleted the 40-day one;
+      - Export saved the expected Markdown file;
+      - Delete removed only that session, after the second click.
 
 - [ ] **U2. Errors users can act on**: S
   - **Done when:** Quota, invalid-key and network errors from either provider show a plain message and the fix. Reconnect progress is visible.
