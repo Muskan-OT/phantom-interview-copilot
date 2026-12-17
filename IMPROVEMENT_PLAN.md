@@ -220,9 +220,9 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 
 ## 2. Security and legal (release blockers)
 
-- [ ] **S1. Close the renderer-to-Node gap**: L · do together with L5
+- [x] **S1. Close the renderer-to-Node gap**: L · do together with L5
   - **Why:** The main window runs with `nodeIntegration: true` and `contextIsolation: false` ([window.js:64](src/utils/window.js#L64)). AI output goes into `innerHTML` after `marked` with `sanitize: false` ([AssistantView.js:603](src/components/views/AssistantView.js#L603), [:958](src/components/views/AssistantView.js#L958); [DebriefView.js:186](src/components/views/DebriefView.js#L186)). Text on screen or spoken in the call can steer the model into returning HTML with an event handler. That handler runs with full Node access, so it can run any command on the user's machine.
-  - **Status:** Done on `dev` for the main window. One item is left: a CSP for the coding overlay.
+  - **Status:** Done on `dev`. Monaco is still loaded from a CDN; bundling it would remove that remote code, and the CSP pins it to one version path meanwhile.
   - **Done when:**
     - [x] `contextIsolation: true`, `nodeIntegration: false` and `sandbox: true` are set ([window.js](src/utils/window.js)).
     - [x] The renderer reaches the main process only through a `contextBridge` preload, [preload.js](src/preload.js).
@@ -239,10 +239,14 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - [x] All markdown passes through DOMPurify.
       - Answers and the debrief both render through [safeMarkdown.js](src/utils/safeMarkdown.js). DOMPurify 3.5.1 is vendored as [purify-3.5.1.min.js](src/assets/purify-3.5.1.min.js), licence MPL-2.0 or Apache-2.0, to list under S6.
       - In a test page, `<img onerror>`, `<script>` and `javascript:` links were all removed, and code blocks kept their `language-*` class.
-      - The coding overlay has its own small renderer. It escaped only fenced code before; it now escapes everything first ([coding-overlay.html](src/coding-overlay.html), `renderSolutionText`).
-    - [ ] A CSP blocks inline script.
+      - The coding overlay has its own small renderer. It escaped only fenced code before; it now escapes everything first ([coding-overlay.js](src/coding-overlay.js), `renderSolutionText`).
+    - [x] A CSP blocks inline script.
       - [x] Main window: `script-src 'self'; object-src 'none'; base-uri 'none'` ([index.html](src/index.html)). An inline script injected into the page was refused.
-      - [ ] Coding overlay: it has no CSP, its own code is inline, and it loads Monaco from a CDN. Move the inline code to a file, then either allow the CDN in the CSP or bundle Monaco.
+      - [x] Coding overlay ([coding-overlay.html](src/coding-overlay.html)):
+        - Its code moved to [coding-overlay.js](src/coding-overlay.js), and its CSP no longer allows inline script.
+        - Scripts and styles may come only from Monaco's pinned path, `cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/`, not the whole CDN. Workers may come from `blob:`, which is how Monaco starts its worker.
+        - This also fixes a bug. The old CSP blocked Monaco's stylesheet, so the code editor never loaded, and the overlay showed only the question and the solution text.
+        - Checked in an Electron script: the editor loads styled, gets the solution code in Python mode, the toggle button works, an answer containing `<img onerror>` shows as text, an injected inline script is refused, and the console shows no other errors.
 
 - [ ] **S2. Validate every IPC input in the main process**: M
   - **Why:** Session ids go straight into file paths ([storage.js:398](src/storage.js#L398)). An id such as `../../x` can read, write or delete `.json` files anywhere the user can. `open-external` passes any URL to `shell.openExternal` ([index.js:297](src/index.js#L297)). `set-config` and `set-preferences` store any object they receive.
