@@ -14,13 +14,13 @@ Each item says why it matters, with file references, and what "done" means.
 
 ---
 
-## 0. Already done in the working tree (not committed)
+## 0. Debrief fixes (committed on `dev`)
 
 - [x] The debrief screen stops loading when no debrief is produced ([PhantomApp.js:648](src/components/app/PhantomApp.js#L648)).
 - [x] The debrief is saved with the session ([storage.js:419](src/storage.js#L419)).
 - [x] History has a Debrief tab ([HistoryView.js:412](src/components/views/HistoryView.js#L412)).
 - [x] The `saveSession` self-check is now the first unit test ([storage.test.js](src/storage.test.js)). It fails on the old code.
-- [ ] Commit these three changes.
+- [x] Commit these three changes (`06d11c6` on `dev`).
 
 ---
 
@@ -65,7 +65,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - Each screen answer logs one line with timestamps for: key press, frame captured, image encoded, request sent, first token, rendered.
     - A dev-only readout shows rolling p50 and p90.
     - Baseline numbers for 20 voice and 20 screen questions are recorded in this file.
-  - **Status:** the timing code is in ([latency.js](src/utils/latency.js)). `npm start` prints the timing lines and the p50/p90 summary in the terminal, along with input and cached token counts. The baseline still needs a real session.
+  - **Status:** the timing code is in ([latency.js](src/utils/latency.js)). `npm start` prints the timing lines and the p50/p90 summary in the terminal, along with input and cached token counts. The baseline still needs a real session. L4 and L6 are already in, so to get "before" numbers, run commit `1102266` (`git switch --detach 1102266`, then `npm start`), and return with `git switch dev`.
   - **Check on the first run:** if the gap between `speechStopped` and `vadEvent` is only about 100–200 ms, OpenAI's `audio_end_ms` already includes the 800 ms silence, and `speechStopped` needs moving 800 ms earlier.
 
 - [ ] **L2. Cut the fixed waits**: S
@@ -84,11 +84,15 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - **Why:**
     - Node's built-in `fetch` closes idle keep-alive connections after a few seconds by default. A question asked after a pause probably pays DNS, TCP and TLS again.
     - The Claude path builds a new SDK client on every call ([claude.js:14](src/utils/claude.js#L14)), so it never reuses a connection.
+  - **Measured** (Windows, 2026-12-17, time to response headers, no key sent):
+    - OpenAI after an 8 s pause: 685–745 ms with Node `fetch`, 327–345 ms with `net.fetch`. A cold first request: ~900 ms.
+    - OpenAI drops even a `net.fetch` connection after roughly 30 s idle: still open after 15 s and 25 s, closed after 35 s.
+    - Anthropic connections were already reused under both (~250–320 ms), even after a 75 s pause.
   - **Done when:**
-    - One shared Anthropic client is created per app run.
-    - OpenAI calls use a connection that stays open (try Electron's `net.fetch` and measure).
-    - A cheap warm-up request runs at session start.
-    - L1 shows no handshake cost on later questions.
+    - [x] One shared Anthropic client is created per app run ([claude.js](src/utils/claude.js)).
+    - [x] OpenAI answer calls use `net.fetch`, and a free `GET /v1/models/gpt-4.1-mini` every 20 s keeps the connection open while a session runs ([openai.js](src/utils/openai.js), `warmUpAnswers`).
+    - [x] A warm-up request runs at session start: the real system prompt with `max_tokens: 1`, which also fills OpenAI's prompt cache. Claude is not pre-warmed: its connection is already reused, and a `max_tokens: 0` request has not been tested alongside `fallbacks`.
+    - [ ] L1 shows no handshake cost on later questions. Needs a real session.
 
 - [ ] **L5. Render streamed answers incrementally**: M · do together with S1
   - **Why:**
@@ -104,11 +108,11 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 - [ ] **L6. Make Claude screen answers fast**: S
   - **Why:** `claude-opus-5` thinks before it writes, and the thinking is hidden. The ~5k-token system prompt is resent uncached on every call ([claude.js:27](src/utils/claude.js#L27)).
   - **Done when:**
-    - `output_config.effort` is set explicitly (start at `low`, compare with `medium`).
-    - `cache_control` is set on the system prompt.
-    - `claude-opus-5-5` has been evaluated: it is cheaper ($4/$20 per million tokens against $5/$25), and it supports fast mode (`speed: "fast"`), with up to 2.5× faster output at $8/$40.
-    - The refusal fallback stays either way.
-    - Time to first token is compared before and after, using L1.
+    - [x] `output_config.effort` is set explicitly. It starts at `medium`, not `low`, because screen questions are often coding problems. Compare with `low` once L1 and T1 exist.
+    - [x] `cache_control` is set on the system prompt. Checked against a local fake API: the request carries both settings, and cached tokens are counted in the L1 line.
+    - [ ] `claude-opus-5-5` has been evaluated: it is cheaper ($4/$20 per million tokens against $5/$25), and it supports fast mode (`speed: "fast"`), with up to 2.5× faster output at $8/$40. Needs billed test runs, so it waits for your OK.
+    - [x] The refusal fallback stays either way.
+    - [ ] Time to first token is compared before and after, using L1. Needs a real session.
 
 - [ ] **L7. Move audio work off the UI thread**: M
   - **Why:**
@@ -258,7 +262,9 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 
 - [ ] **B2. Claude-only sessions ignore the résumé and profile**: S
   - **Why:** Context is loaded only when the OpenAI live session starts ([openai.js:772](src/utils/openai.js#L772)). The Claude-only path skips that step ([PhantomApp.js:733](src/components/app/PhantomApp.js#L733)).
-  - **Done when:** One session-start call sets the profile and custom prompt for every provider, and a test covers it.
+  - **Done when:**
+    - [x] Claude-only sessions set the profile and custom prompt too: the Claude-only start path now sends them through `start-new-session`, which checks they are strings. Checked in an Electron script against a fake Anthropic API: before the change Claude's system prompt had no CV and no interview profile; now it has both.
+    - [ ] A permanent test covers it. It needs Electron, so it comes with T3.
 
 - [ ] **B3. Questions asked during an answer are dropped**: M
   - **Why:** `generateAnswer` returns "Already answering" while an answer is still streaming ([openai.js:354](src/utils/openai.js#L354)). A follow-up question, or pressing `+` mid-answer, is lost. L3 needs this fixed first.
@@ -292,14 +298,14 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - **Done when:** By default it captures the display Phantom is on, and the user can pick another.
 
 - [ ] **B10. Small bugs**: S in total
-  - [ ] `index.html` loads a `script.js` that doesn't exist ([index.html:199](src/index.html#L199)).
-  - [ ] `update-keybinds` is handled twice ([index.js:307](src/index.js#L307), [window.js:334](src/utils/window.js#L334)).
-  - [ ] The update check runs twice ([AppHeader.js:212](src/components/app/AppHeader.js#L212), [PhantomApp.js:484](src/components/app/PhantomApp.js#L484)). It reads `package.json` from `master`, so any push shows "update available".
-  - [ ] The Exam profile is missing from the answer prompt's profile map ([openai.js:157](src/utils/openai.js#L157)).
-  - [ ] Answers are forced to English ([openai.js:175](src/utils/openai.js#L175)), while the stored `selectedLanguage` setting does nothing.
-  - [ ] The "get API key" links still point to Google AI Studio and Groq ([PhantomApp.js:750](src/components/app/PhantomApp.js#L750)).
+  - [x] `index.html` loads a `script.js` that doesn't exist. Done: the tag is removed.
+  - [x] `update-keybinds` is handled twice ([index.js:307](src/index.js#L307) and `window.js`). Done: the `window.js` copy is removed. The `index.js` handler also saves the keybinds.
+  - [x] ~~The update check runs twice.~~ Not a bug: `AppHeader.js` is never loaded (nothing renders `<app-header>`, and `components/index.js` is never imported), so only [PhantomApp.js:484](src/components/app/PhantomApp.js#L484) checks. `AppHeader.js` and `components/index.js` are dead code for C1. The check still reads `package.json` from `master`, so a version bump pushed to `master` shows "update available" before any release exists (R3).
+  - [ ] The Exam profile is missing from the answer prompt's profile map ([openai.js:165](src/utils/openai.js#L165)). Waits for S7, which decides whether exam use stays in the product.
+  - [ ] Answers are forced to English ([openai.js:175](src/utils/openai.js#L175)), while the stored `selectedLanguage` setting does nothing. Needs a decision: answer in the interview's language, or remove the setting.
+  - [x] ~~The "get API key" links still point to Google AI Studio and Groq.~~ The visible links in [MainView.js:995](src/components/views/MainView.js#L995) already go to OpenAI and Anthropic. Done: the two uncalled Google and Groq handlers in `PhantomApp.js` are removed.
   - [ ] Saved API keys are never checked. Make one cheap test call on save and show a clear error.
-  - [ ] Verify: `sendToRenderer` sends to `BrowserWindow.getAllWindows()[0]` ([openai.js:67](src/utils/openai.js#L67)). Confirm answers still reach the main window while the coding overlay is open, or target the main window explicitly.
+  - [x] `sendToRenderer` sent to `BrowserWindow.getAllWindows()[0]`. Checked: while the coding overlay is open, that is the overlay, so answers and status went to the wrong window. Done: it now picks the window showing `index.html` ([openai.js:75](src/utils/openai.js#L75)).
 
 ---
 
@@ -307,7 +313,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 
 - [ ] **C1. Delete dead code and dependencies**: S
   - **Why:**
-    - `gemini.js` (1,138 lines), `localai.js` (437), `cloud.js` (208) and `prompts.js` (225) are never loaded.
+    - `gemini.js` (1,138 lines), `localai.js` (437), `cloud.js` (208), `prompts.js` (225), `components/app/AppHeader.js` and `components/index.js` are never loaded.
     - `renderer.js` keeps an unused `captureScreenshot` ([renderer.js:473](src/utils/renderer.js#L473)).
     - Storage still holds Gemini and Groq daily limits ([storage.js:253–396](src/storage.js#L253-L396)) and a Groq key.
     - The Google Search toggle does nothing ([openai.js:1239](src/utils/openai.js#L1239)).
@@ -341,12 +347,14 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 
 - [ ] **T2. Unit tests with `node:test` (no new dependencies)**: M
   - **Cover first:**
-    - The storage merge in `saveSession`, and session-id validation.
-    - `isAddressedToCandidate` and `isMeaningfulTranscript`.
-    - The OpenAI streaming parser.
-    - Version comparison.
-    - The résumé parser.
+    - [x] The storage merge in `saveSession` ([storage.test.js](src/storage.test.js)).
+    - [ ] Session-id validation. Lands with S2.
+    - [x] `isAddressedToCandidate` and `isMeaningfulTranscript` ([openai.test.js](src/utils/openai.test.js)).
+    - [x] The OpenAI streaming parser. It is now its own function, `readChatStream`; the test covers lines and UTF-8 characters split across chunks, and fails if the decoder stops streaming.
+    - [ ] Version comparison. It sits inside the Lit component in `PhantomApp.js` and needs moving out first.
+    - [x] The résumé parser: text and Markdown files, unsupported types, and text cleanup ([resumeParser.test.js](src/utils/resumeParser.test.js)). PDF and DOCX need sample files.
   - **Done when:** `npm test` runs them, and every B fix lands with a test.
+  - **Status:** `npm test` runs 12 tests. The B10 window fix was checked in a throwaway Electron script, not a permanent test: tests that need Electron belong to T3.
 
 - [ ] **T3. Electron smoke test plus a latency regression check**: M
   - **Done when:** A Playwright test using `_electron.launch` checks this flow against mocked AI providers:
@@ -362,6 +370,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - `npm test`
     - `npm audit --omit=dev --audit-level=high`
     - `electron-forge package` on Windows, macOS and Linux
+  - **Status:** the skeleton is in ([ci.yml](.github/workflows/ci.yml)): `npm ci` and `npm test` on Ubuntu, for every pull request and every push to `master` or `dev`. It has not run on GitHub yet. Still to add: `prettier --check` and lint (C4; the older files are not formatted yet), `npm audit` (after S5; it fails today), and packaging on three operating systems.
 
 ---
 
