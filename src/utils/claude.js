@@ -6,12 +6,26 @@
 const { Anthropic } = require('@anthropic-ai/sdk');
 
 const CLAUDE_MODEL = 'claude-opus-5';
+// L6: Opus 5 defaults to 'high' and its thinking is hidden, which reads as a long silence.
+// 'medium' rather than 'low' because screen questions are often coding problems; compare both with L1 and T1.
+const CLAUDE_EFFORT = 'medium';
+
+// L4: one client per key, so every answer goes through the same client and connection pool.
+let client = null;
+let clientKey = null;
+function getClient(apiKey) {
+    if (!client || clientKey !== apiKey) {
+        client = new Anthropic({ apiKey });
+        clientKey = apiKey;
+    }
+    return client;
+}
 
 // Streams an answer for a screenshot, or for a plain text/voice question when used as the
 // OpenAI fallback (imageBase64 omitted). `onText(fullTextSoFar, isFirst)` fires on every text
 // delta so the renderer can update the response live.
 async function streamClaudeScreenAnswer({ apiKey, systemPrompt, history, prompt, imageBase64, onText, onConnect }) {
-    const client = new Anthropic({ apiKey });
+    const client = getClient(apiKey);
 
     // The Messages API requires the conversation to start with a user turn.
     const priorTurns = (history || []).filter(m => m && m.content);
@@ -30,7 +44,15 @@ async function streamClaudeScreenAnswer({ apiKey, systemPrompt, history, prompt,
         // If Claude's safety classifiers decline, re-run on Anthropic's recommended fallback model.
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
-        system: `${systemPrompt}\n\nLatency-sensitive; begin your visible answer immediately.`,
+        output_config: { effort: CLAUDE_EFFORT },
+        // The ~5k-token system prompt is identical for every question in a session, so cache it.
+        system: [
+            {
+                type: 'text',
+                text: `${systemPrompt}\n\nLatency-sensitive; begin your visible answer immediately.`,
+                cache_control: { type: 'ephemeral' },
+            },
+        ],
         messages: [...priorTurns.map(m => ({ role: m.role, content: m.content })), { role: 'user', content: userContent }],
     });
 

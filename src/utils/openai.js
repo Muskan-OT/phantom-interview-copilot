@@ -6,7 +6,7 @@
 //     live audio -> transcription -> streamed text answer.
 //   - Chat Completions vision (gpt-4o-mini) for screenshot analysis.
 const WebSocket = require('ws');
-const { BrowserWindow, ipcMain } = require('electron');
+const { BrowserWindow, ipcMain, net } = require('electron');
 const { spawn } = require('child_process');
 const { saveDebugAudio } = require('../audioUtils');
 const { getApiKey, getClaudeApiKey, getPreferences, updatePreference, saveSession, getSession } = require('../storage');
@@ -54,6 +54,9 @@ let whisperFallbackTimer = null;
 // L1: wall-clock times of the latest speech_stopped, copied onto the next queued question.
 let lastSpeechStop = {};
 
+// L4: interval that keeps the answer connection open during a session (see warmUpAnswers).
+let keepWarmTimer = null;
+
 // Audio capture variables
 let systemAudioProc = null;
 
@@ -72,11 +75,10 @@ function redact(text) {
     return process.env.DEBUG_CONTENT ? text : `[${(text || '').length} chars]`;
 }
 
+// getAllWindows() lists the coding overlay first while it is open, so pick the main window by its page.
 function sendToRenderer(channel, data) {
-    const windows = BrowserWindow.getAllWindows();
-    if (windows.length > 0) {
-        windows[0].webContents.send(channel, data);
-    }
+    const main = BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && w.webContents.getURL().endsWith('/index.html'));
+    if (main) main.webContents.send(channel, data);
 }
 
 // ============ Conversation management ============
@@ -322,6 +324,75 @@ function isCodingQuestion(text) {
     return codingKeywords.some(kw => lower.includes(kw));
 }
 
+// L4: at session start, open the connection and fill OpenAI's prompt cache with the system prompt,
+// so the first question skips the cold handshake (~900 ms measured) and the uncached prompt.
+function warmUpAnswers(apiKey) {
+    try {
+        currentAnswerLength = getPreferences().answerLength || 'full';
+    } catch (e) {
+        // keep existing value
+    }
+    const messages = [
+        { role: 'system', content: buildAnswerSystemPrompt(currentProfile, currentCustomPrompt) },
+        { role: 'user', content: 'ok' },
+    ];
+    net.fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: ANSWER_MODEL, max_tokens: 1, messages }),
+    })
+        .then(res => res.text())
+        .catch(e => console.warn('Answer warm-up failed:', e.message));
+
+    // OpenAI closes idle connections after roughly 30 s (stayed open at 15 and 25 s, closed at 35 s),
+    // so ping a free endpoint while the session runs. Stopped by close-session or the next session start.
+    clearInterval(keepWarmTimer);
+    keepWarmTimer = setInterval(() => {
+        net.fetch(`https://api.openai.com/v1/models/${ANSWER_MODEL}`, { headers: { Authorization: `Bearer ${apiKey}` } })
+            .then(res => res.arrayBuffer())
+            .catch(() => {});
+    }, 20000);
+}
+
+// Reads a streamed Chat Completions body. `onText(fullTextSoFar, isFirst)` fires on every token.
+// Returns the full text and the usage block from the final chunk (null if the stream has none).
+async function readChatStream(body, onText) {
+    let text = '';
+    let usage = null;
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let isFirst = true;
+    let buffer = '';
+
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith('data: ')) continue;
+            const data = trimmed.slice(6);
+            if (data === '[DONE]') continue;
+            try {
+                const json = JSON.parse(data);
+                if (json.usage) usage = json.usage;
+                const token = json.choices?.[0]?.delta?.content || '';
+                if (token) {
+                    text += token;
+                    onText(text, isFirst);
+                    isFirst = false;
+                }
+            } catch (e) {
+                // Skip non-JSON keepalive lines
+            }
+        }
+    }
+    return { text, usage };
+}
+
 // Streams a Chat Completions answer to the renderer. `imageBase64` is optional
 // (jpeg base64) for screenshot questions.
 async function generateAnswer(questionText, imageBase64 = null, imagePrompt = null, trace = null) {
@@ -431,7 +502,9 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
     // Runs one answer attempt on OpenAI. Throws with a human-readable message on failure.
     const runOpenAI = async () => {
         latency.stamp(trace, 'sent');
-        const response = await fetch('https://api.openai.com/v1/chat/completions', {
+        // L4: Electron's net.fetch keeps the connection open between questions. Node's fetch drops it
+        // after ~4 s idle, so a question after a pause paid ~350-400 ms for a new handshake (measured).
+        const response = await net.fetch('https://api.openai.com/v1/chat/completions', {
             method: 'POST',
             headers: {
                 Authorization: `Bearer ${apiKey}`,
@@ -454,40 +527,10 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
         }
         latency.stamp(trace, 'firstByte');
 
-        let text = '';
-        let usage = null;
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let isFirst = true;
-        let buffer = '';
-
-        while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n');
-            buffer = lines.pop() || '';
-
-            for (const line of lines) {
-                const trimmed = line.trim();
-                if (!trimmed.startsWith('data: ')) continue;
-                const data = trimmed.slice(6);
-                if (data === '[DONE]') continue;
-                try {
-                    const json = JSON.parse(data);
-                    if (json.usage) usage = json.usage;
-                    const token = json.choices?.[0]?.delta?.content || '';
-                    if (token) {
-                        if (isFirst) latency.stamp(trace, 'firstToken');
-                        text += token;
-                        sendToRenderer(isFirst ? 'new-response' : 'update-response', text);
-                        isFirst = false;
-                    }
-                } catch (e) {
-                    // Skip non-JSON keepalive lines
-                }
-            }
-        }
+        const { text, usage } = await readChatStream(response.body, (soFar, isFirst) => {
+            if (isFirst) latency.stamp(trace, 'firstToken');
+            sendToRenderer(isFirst ? 'new-response' : 'update-response', soFar);
+        });
         return {
             text,
             model: ANSWER_MODEL,
@@ -804,6 +847,7 @@ async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'int
 
     if (!isReconnect) {
         initializeNewSession(profile, customPrompt);
+        if (apiKey) warmUpAnswers(apiKey);
     }
 
     return new Promise(resolve => {
@@ -1250,6 +1294,7 @@ function setupGeminiIpcHandlers(sessionRef) {
             stopMacOSAudioCapture();
             isUserClosing = true;
             sessionParams = null;
+            clearInterval(keepWarmTimer);
             if (sessionRef.current) {
                 sessionRef.current.close();
                 sessionRef.current = null;
@@ -1268,9 +1313,10 @@ function setupGeminiIpcHandlers(sessionRef) {
         }
     });
 
-    ipcMain.handle('start-new-session', async () => {
+    // B2: Claude-only sessions start no live session, so the renderer sends the profile and custom prompt (CV) here.
+    ipcMain.handle('start-new-session', async (event, profile, customPrompt) => {
         try {
-            initializeNewSession();
+            initializeNewSession(typeof profile === 'string' ? profile : null, typeof customPrompt === 'string' ? customPrompt : '');
             return { success: true, sessionId: currentSessionId };
         } catch (error) {
             return { success: false, error: error.message };
@@ -1375,4 +1421,8 @@ module.exports = {
     convertStereoToMono,
     stopMacOSAudioCapture,
     setupGeminiIpcHandlers,
+    // exported for unit tests
+    isAddressedToCandidate,
+    isMeaningfulTranscript,
+    readChatStream,
 };

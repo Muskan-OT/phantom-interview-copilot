@@ -731,6 +731,9 @@ export class PhantomApp extends LitElement {
                 await phantom.initializeGemini(this.selectedProfile, this.selectedLanguage);
             } else {
                 // Claude-only: screen analysis works, live listening needs an OpenAI key.
+                // B2: initializeGemini is what passes the profile and CV for OpenAI sessions, so pass them here too.
+                const { ipcRenderer } = window.require('electron');
+                await ipcRenderer.invoke('start-new-session', this.selectedProfile, prefs.customPrompt || '');
                 this.setStatus('Screen analysis only (Claude)');
             }
         }
@@ -742,20 +745,6 @@ export class PhantomApp extends LitElement {
         this.sessionActive = true;
         this.currentView = 'assistant';
         this._startTimer();
-    }
-
-    async handleAPIKeyHelp() {
-        if (window.require) {
-            const { ipcRenderer } = window.require('electron');
-            await ipcRenderer.invoke('open-external', 'https://aistudio.google.com/apikey');
-        }
-    }
-
-    async handleGroqAPIKeyHelp() {
-        if (window.require) {
-            const { ipcRenderer } = window.require('electron');
-            await ipcRenderer.invoke('open-external', 'https://console.groq.com/keys');
-        }
     }
 
     // ── Settings handlers ──
