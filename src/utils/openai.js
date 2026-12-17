@@ -1462,11 +1462,6 @@ function setupGeminiIpcHandlers(sessionRef) {
         }
     });
 
-    ipcMain.handle('update-google-search-setting', async (event, enabled) => {
-        console.log('Google Search setting (no-op for OpenAI backend):', enabled);
-        return { success: true };
-    });
-
     // Feature 5: Answer length IPC handler
     ipcMain.handle('set-answer-length', async (event, mode) => {
         try {

@@ -181,7 +181,6 @@ export class CustomizeView extends LitElement {
         selectedImageQuality: { type: String },
         layoutMode: { type: String },
         keybinds: { type: Object },
-        googleSearchEnabled: { type: Boolean },
         backgroundTransparency: { type: Number },
         fontSize: { type: Number },
         theme: { type: String },
@@ -210,7 +209,6 @@ export class CustomizeView extends LitElement {
         this.onLanguageChange = () => {};
         this.onImageQualityChange = () => {};
         this.onLayoutModeChange = () => {};
-        this.googleSearchEnabled = true;
         this.isClearing = false;
         this.isRestoring = false;
         this.clearStatusMessage = '';
@@ -234,7 +232,6 @@ export class CustomizeView extends LitElement {
     async _loadFromStorage() {
         try {
             const [prefs, keybinds] = await Promise.all([phantom.storage.getPreferences(), phantom.storage.getKeybinds()]);
-            this.googleSearchEnabled = prefs.googleSearchEnabled ?? true;
             this.backgroundTransparency = prefs.backgroundTransparency ?? 0.8;
             this.fontSize = prefs.fontSize ?? 20;
             this.audioMode = prefs.audioMode ?? 'speaker_only';
@@ -391,20 +388,6 @@ export class CustomizeView extends LitElement {
         this.requestUpdate();
     }
 
-    async handleGoogleSearchChange(e) {
-        this.googleSearchEnabled = e.target.checked;
-        await phantom.storage.updatePreference('googleSearchEnabled', this.googleSearchEnabled);
-        if (window.electron) {
-            try {
-                const { ipcRenderer } = window.electron;
-                await ipcRenderer.invoke('update-google-search-setting', this.googleSearchEnabled);
-            } catch (error) {
-                console.error('Failed to notify main process:', error);
-            }
-        }
-        this.requestUpdate();
-    }
-
     async handleBackgroundTransparencyChange(e) {
         this.backgroundTransparency = parseFloat(e.target.value);
         await phantom.storage.updatePreference('backgroundTransparency', this.backgroundTransparency);
@@ -557,7 +540,6 @@ export class CustomizeView extends LitElement {
                 historyRetentionDays: 0,
                 fontSize: 20,
                 backgroundTransparency: 0.8,
-                googleSearchEnabled: false,
                 theme: 'dark',
             };
             for (const [key, value] of Object.entries(defaults)) {
@@ -581,7 +563,6 @@ export class CustomizeView extends LitElement {
             this.historyRetentionDays = defaults.historyRetentionDays;
             this.fontSize = defaults.fontSize;
             this.backgroundTransparency = defaults.backgroundTransparency;
-            this.googleSearchEnabled = defaults.googleSearchEnabled;
             this.customPrompt = defaults.customPrompt;
             this.theme = defaults.theme;
 

@@ -440,6 +440,13 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - The Google Search toggle does nothing ([openai.js:1239](src/utils/openai.js#L1239)).
     - `@huggingface/transformers`, `onnxruntime-node`, `onnxruntime-web`, `sharp`/`@img`, `@google/genai` and `ollama` take about 380 MB of `node_modules`. The ONNX and transformers packages are also unpacked into the installer (`forge.config.js` → `asar.unpack`).
   - **Done when:** All of it is removed (or parked on a branch if Local AI comes back), with installer size and cold-start time recorded before and after.
+  - **Status:** Partly done on `dev`: everything not tied to the Local AI decision (B1).
+    - Removed: `gemini.js`, `cloud.js`, `AppHeader.js`, `components/index.js`, the unused `captureScreenshot`, the Gemini/Groq daily limits, and the Groq key with its IPC channels.
+    - Also removed: the Google Search setting. It had no control in the UI and did nothing.
+    - Removed the `@google/genai` package: `npm audit --omit=dev` went from 21 findings (11 high, 4 critical) to 8 (4 high, 2 critical).
+    - `localai.js` now takes its three helpers from `openai.js`, so it still loads if B1 keeps it.
+    - Waiting on B1: `localai.js`, `prompts.js`, the Local AI settings, and the `ollama` and `@huggingface/transformers` packages. The remaining critical findings come from transformers.
+    - Checked: `npm test`, the real-app controls run (26/26), and the S1 smoke run over every view.
 
 - [ ] **C2. Split `openai.js` and rename the Gemini leftovers**: M · together with S1
   - **Why:** One 1,337-line file holds transcription, question detection, answers for two providers, the debrief, the Whisper fallback, macOS audio and every IPC handler. Names such as `initialize-gemini`, `setupGeminiIpcHandlers` and `geminiSessionRef` describe a backend that is no longer used.

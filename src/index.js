@@ -120,25 +120,6 @@ function setupStorageIpcHandlers() {
         }
     });
 
-    ipcMain.handle('storage:get-groq-api-key', async () => {
-        try {
-            return { success: true, data: storage.getGroqApiKey() };
-        } catch (error) {
-            console.error('Error getting Groq API key:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('storage:set-groq-api-key', async (event, groqApiKey) => {
-        try {
-            storage.setGroqApiKey(groqApiKey);
-            return { success: true };
-        } catch (error) {
-            console.error('Error setting Groq API key:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
     ipcMain.handle('storage:get-claude-api-key', async () => {
         try {
             return { success: true, data: storage.getClaudeApiKey() };
@@ -258,15 +239,6 @@ function setupStorageIpcHandlers() {
     });
 
     // ============ LIMITS ============
-    ipcMain.handle('storage:get-today-limits', async () => {
-        try {
-            return { success: true, data: storage.getTodayLimits() };
-        } catch (error) {
-            console.error('Error getting today limits:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
     // ============ CLEAR ALL ============
     ipcMain.handle('storage:clear-all', async () => {
         try {

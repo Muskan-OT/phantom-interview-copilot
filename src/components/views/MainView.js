@@ -605,7 +605,6 @@ export class MainView extends LitElement {
         _mode: { state: true },
         _token: { state: true },
         _geminiKey: { state: true },
-        _groqKey: { state: true },
         _openaiKey: { state: true },
         _claudeKey: { state: true },
         _screenProvider: { state: true },
@@ -630,7 +629,6 @@ export class MainView extends LitElement {
         this._mode = 'byok';
         this._token = '';
         this._geminiKey = '';
-        this._groqKey = '';
         this._openaiKey = '';
         this._claudeKey = '';
         this._screenProvider = 'openai';
@@ -667,7 +665,6 @@ export class MainView extends LitElement {
             // Load keys
             this._token = creds.cloudToken || '';
             this._geminiKey = await phantom.storage.getApiKey().catch(() => '') || '';
-            this._groqKey = await phantom.storage.getGroqApiKey().catch(() => '') || '';
             this._openaiKey = creds.openaiKey || '';
             this._claudeKey = await phantom.storage.getClaudeApiKey().catch(() => '') || '';
             this._screenProvider = prefs.screenProvider === 'claude' ? 'claude' : 'openai';
@@ -828,12 +825,6 @@ export class MainView extends LitElement {
         this._geminiKey = val;
         this._keyError = false;
         await phantom.storage.setApiKey(val);
-        this.requestUpdate();
-    }
-
-    async _saveGroqKey(val) {
-        this._groqKey = val;
-        await phantom.storage.setGroqApiKey(val);
         this.requestUpdate();
     }
 
