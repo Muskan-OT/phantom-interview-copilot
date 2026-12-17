@@ -61,6 +61,7 @@ const ON = new Set([
     'navigate-next-response',
     'navigate-previous-response',
     'new-response',
+    'question-heard',
     'reconnect-failed',
     'save-conversation-turn',
     'save-screen-analysis',

@@ -16,6 +16,20 @@ export class AssistantView extends LitElement {
 
         /* ── Response area ── */
 
+        /* L12: the question as it is heard, above the answer */
+        .heard-question {
+            font-size: 12px;
+            line-height: 1.4;
+            color: var(--text-secondary);
+            padding: var(--space-xs) var(--space-md) 0;
+            overflow-wrap: anywhere;
+        }
+
+        .heard-label {
+            color: var(--text-muted);
+            margin-right: 6px;
+        }
+
         .response-container {
             flex: 1;
             overflow-y: auto;
@@ -532,6 +546,7 @@ export class AssistantView extends LitElement {
     static properties = {
         responses: { type: Array },
         currentResponseIndex: { type: Number },
+        heardQuestion: { type: String },
         selectedProfile: { type: String },
         onSendText: { type: Function },
         shouldAnimateResponse: { type: Boolean },
@@ -545,6 +560,7 @@ export class AssistantView extends LitElement {
         super();
         this.responses = [];
         this.currentResponseIndex = -1;
+        this.heardQuestion = '';
         this.selectedProfile = 'interview';
         this.onSendText = () => {};
         this.isAnalyzing = false;
@@ -935,6 +951,12 @@ export class AssistantView extends LitElement {
                 <div class="status-pill">
                     <span class="status-dot ${isThinking ? 'thinking' : ''}"></span>
                     ${isThinking ? 'Thinking...' : 'Listening'}
+                </div>
+            ` : ''}
+
+            ${this.heardQuestion ? html`
+                <div class="heard-question" title=${this.heardQuestion}>
+                    <span class="heard-label">Heard</span>${this.heardQuestion.length > 160 ? '…' + this.heardQuestion.slice(-160) : this.heardQuestion}
                 </div>
             ` : ''}
 

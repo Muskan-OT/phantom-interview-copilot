@@ -180,9 +180,14 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 
 - [ ] **L12. Show the question as it is heard**: S
   - **Why:** The UI shows nothing until the first answer token arrives. The realtime API streams partial transcripts.
+  - **Status:** Built on `dev`. It still needs a look in a real session.
+    - Main sends each partial transcript on a new `question-heard` channel ([openai.js](src/utils/openai.js), `showHeard`). The assistant view shows it in a "Heard" line above the answer, as plain text, cut to its last 160 characters.
+    - A fragment still in the L3 merge window is shown in front of the new partial text, so the line matches the merged question that gets answered.
+    - Filler, empty or failed transcripts put back the previous question and status.
+    - Checked with fake realtime events and a fake answer stream in Electron: a normal question, filler while idle, an empty transcript, filler during an answer, and merged fragments. The line was also checked in the real app.
   - **Done when:**
-    - The question appears while the interviewer is still talking.
-    - The status steps through Heard → Thinking → Answering.
+    - [ ] The question appears while the interviewer is still talking. Partly: the API transcribes a turn only after server VAD commits it, after 800 ms of silence. So the question appears as the transcript streams, before the answer, but not mid-sentence. L2's shorter silence or semantic VAD would bring it earlier.
+    - [x] The status steps through Hearing... → Thinking... → Answering... → Listening... in the live bar.
 
 - [ ] **L13. 60-minute soak test: CPU, memory, disk**: S
   - **Why:**

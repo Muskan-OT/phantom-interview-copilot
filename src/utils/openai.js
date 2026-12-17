@@ -42,6 +42,23 @@ const MERGE_WINDOW_MS = 1100; // the old debounce, so the same fragments get mer
 // B3: the answer being written now, as { controller, isScreen, done }. A newer question aborts it.
 let currentAnswer = null;
 
+// L12: the question shown as it is heard. Partial transcripts arrive per item before it completes.
+let heardQuestion = '';
+let answeredQuestion = '';
+const partialTranscripts = new Map();
+
+function showHeard(text) {
+    if (text === heardQuestion) return;
+    heardQuestion = text;
+    sendToRenderer('question-heard', text);
+}
+
+// Heard speech that is not a question: go back to the question and status from before it.
+function restoreHeard() {
+    showHeard(answeredQuestion);
+    sendToRenderer('update-status', !currentAnswer ? 'Listening...' : currentAnswer.shownText ? 'Answering...' : 'Thinking...');
+}
+
 // Feature 5: Answer length control
 let currentAnswerLength = 'full'; // 'quick' | 'full' | 'verbose'
 
@@ -95,6 +112,9 @@ function initializeNewSession(profile = null, customPrompt = null) {
         clearTimeout(pendingTimer);
         pendingTimer = null;
     }
+    answeredQuestion = '';
+    partialTranscripts.clear();
+    showHeard('');
     currentProfile = profile;
     currentCustomPrompt = customPrompt;
     console.log('New conversation session started:', currentSessionId, 'profile:', profile);
@@ -486,7 +506,10 @@ async function answerQuestion(questionText, imageBase64, imagePrompt, trace, ans
     // replaced answer already showed text, which overwrites that card.
     const showText = (text, isFirst) => {
         if (signal.aborted) return;
-        if (isFirst) latency.stamp(trace, 'firstToken');
+        if (isFirst) {
+            latency.stamp(trace, 'firstToken');
+            sendToRenderer('update-status', 'Answering...');
+        }
         sendToRenderer(isFirst && !(revises && answer.reuseCard) ? 'new-response' : 'update-response', text);
         answer.shownText = true;
     };
@@ -983,7 +1006,21 @@ function handleRealtimeMessage(message, session) {
     switch (message.type) {
         // What the interviewer said (input audio transcription). queueTranscription answers it
         // at once and merges it with a fragment heard just before (L3).
+        case 'conversation.item.input_audio_transcription.delta': {
+            const partial = (partialTranscripts.get(message.item_id) || '') + (message.delta || '');
+            partialTranscripts.set(message.item_id, partial);
+            showHeard(`${pendingQuestion} ${partial}`.trim());
+            break;
+        }
+
+        case 'conversation.item.input_audio_transcription.failed': {
+            partialTranscripts.delete(message.item_id);
+            restoreHeard();
+            break;
+        }
+
         case 'conversation.item.input_audio_transcription.completed': {
+            partialTranscripts.delete(message.item_id);
             const text = (message.transcript || '').trim();
             if (text) {
                 console.log('Transcription:', redact(text));
@@ -994,12 +1031,15 @@ function handleRealtimeMessage(message, session) {
                 }
                 speechAudioBuffer = [];
                 queueTranscription(text);
+            } else {
+                restoreHeard();
             }
             break;
         }
 
         // Feature 4: Speech started — begin buffering and start fallback timer
         case 'input_audio_buffer.speech_started': {
+            sendToRenderer('update-status', 'Hearing...');
             speechActive = true;
             speechAudioBuffer = [];
             if (whisperFallbackTimer) clearTimeout(whisperFallbackTimer);
@@ -1057,10 +1097,9 @@ function isMeaningfulTranscript(text) {
 }
 
 function queueTranscription(text) {
-    if (!isMeaningfulTranscript(text)) return;
-
-    // Feature 2: Smart question detection — skip if not addressed to candidate
-    if (!isAddressedToCandidate(text)) {
+    // Feature 2: Smart question detection — skip filler and speech not addressed to the candidate
+    if (!isMeaningfulTranscript(text) || !isAddressedToCandidate(text)) {
+        restoreHeard();
         return;
     }
 
@@ -1076,7 +1115,9 @@ function queueTranscription(text) {
         pendingFragments = 0;
         pendingTimer = null;
     }, MERGE_WINDOW_MS);
-    generateAnswer(pendingQuestion.trim(), null, null, trace);
+    answeredQuestion = pendingQuestion.trim();
+    showHeard(answeredQuestion);
+    generateAnswer(answeredQuestion, null, null, trace);
 }
 
 async function attemptReconnect() {
@@ -1460,4 +1501,5 @@ module.exports = {
     isMeaningfulTranscript,
     readChatStream,
     queueTranscription,
+    handleRealtimeMessage,
 };

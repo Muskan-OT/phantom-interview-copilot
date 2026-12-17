@@ -425,6 +425,7 @@ export class PhantomApp extends LitElement {
     static properties = {
         currentView: { type: String },
         statusText: { type: String },
+        heardQuestion: { type: String },
         startTime: { type: Number },
         isRecording: { type: Boolean },
         sessionActive: { type: Boolean },
@@ -452,6 +453,7 @@ export class PhantomApp extends LitElement {
         super();
         this.currentView = 'main';
         this.statusText = '';
+        this.heardQuestion = '';
         this.startTime = null;
         this.isRecording = false;
         this.sessionActive = false;
@@ -535,6 +537,7 @@ export class PhantomApp extends LitElement {
             ipcRenderer.on('new-response', (_, response) => this.addNewResponse(response));
             ipcRenderer.on('update-response', (_, response) => this.updateCurrentResponse(response));
             ipcRenderer.on('update-status', (_, status) => this.setStatus(status));
+            ipcRenderer.on('question-heard', (_, text) => { this.heardQuestion = text; });
             ipcRenderer.on('click-through-toggled', (_, isEnabled) => { this._isClickThrough = isEnabled; });
             ipcRenderer.on('reconnect-failed', (_, data) => this.addNewResponse(data.message));
             ipcRenderer.on('whisper-downloading', (_, downloading) => { this._whisperDownloading = downloading; });
@@ -559,6 +562,7 @@ export class PhantomApp extends LitElement {
             ipcRenderer.removeAllListeners('new-response');
             ipcRenderer.removeAllListeners('update-response');
             ipcRenderer.removeAllListeners('update-status');
+            ipcRenderer.removeAllListeners('question-heard');
             ipcRenderer.removeAllListeners('click-through-toggled');
             ipcRenderer.removeAllListeners('reconnect-failed');
             ipcRenderer.removeAllListeners('whisper-downloading');
@@ -740,6 +744,7 @@ export class PhantomApp extends LitElement {
 
         phantom.startCapture(this.selectedScreenshotInterval, this.selectedImageQuality);
         this.responses = [];
+        this.heardQuestion = '';
         this.currentResponseIndex = -1;
         this.startTime = Date.now();
         this.sessionActive = true;
@@ -878,6 +883,7 @@ export class PhantomApp extends LitElement {
                     <assistant-view
                         .responses=${this.responses}
                         .currentResponseIndex=${this.currentResponseIndex}
+                        .heardQuestion=${this.heardQuestion}
                         .selectedProfile=${this.selectedProfile}
                         .onSendText=${msg => this.handleSendText(msg)}
                         .shouldAnimateResponse=${this.shouldAnimateResponse}
