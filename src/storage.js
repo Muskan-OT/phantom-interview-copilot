@@ -68,6 +68,10 @@ function getCredentialsPath() {
     return path.join(getConfigDir(), 'credentials.json');
 }
 
+function getEncryptedCredentialsPath() {
+    return path.join(getConfigDir(), 'credentials.enc');
+}
+
 function getPreferencesPath() {
     return path.join(getConfigDir(), 'preferences.json');
 }
@@ -148,7 +152,6 @@ function resetConfigDir() {
 
     // Initialize with defaults
     writeJsonFile(getConfigPath(), DEFAULT_CONFIG);
-    writeJsonFile(getCredentialsPath(), DEFAULT_CREDENTIALS);
     writeJsonFile(getPreferencesPath(), DEFAULT_PREFERENCES);
 
     console.log('Config directory initialized with defaults');
@@ -165,6 +168,8 @@ function initializeStorage() {
             fs.mkdirSync(historyDir, { recursive: true });
         }
     }
+    const encryption = keyEncryption();
+    if (encryption) migratePlaintextCredentials(encryption);
 }
 
 // ============ CONFIG ============
@@ -204,14 +209,67 @@ function updateConfig(key, value) {
 
 // ============ CREDENTIALS ============
 
+// S3: API keys are stored encrypted with safeStorage (DPAPI on Windows, Keychain on macOS, the secret
+// service on Linux) in credentials.enc. Where that is unavailable, as in plain Node tests or on Linux
+// without a keyring, they stay in plaintext credentials.json.
+function keyEncryption() {
+    const { safeStorage } = require('electron');
+    return safeStorage && safeStorage.isEncryptionAvailable() ? safeStorage : null;
+}
+
+function readEncryptedCredentials(encryption) {
+    const encPath = getEncryptedCredentialsPath();
+    if (!fs.existsSync(encPath)) return null;
+    return JSON.parse(encryption.decryptString(fs.readFileSync(encPath)));
+}
+
+function writeEncryptedCredentials(encryption, credentials) {
+    fs.mkdirSync(getConfigDir(), { recursive: true });
+    fs.writeFileSync(getEncryptedCredentialsPath(), encryption.encryptString(JSON.stringify(credentials)));
+}
+
+// Moves keys from a plaintext credentials.json into credentials.enc. The plaintext file is deleted only
+// once the encrypted copy reads back the same; on any failure it is left in place for the next start.
+function migratePlaintextCredentials(encryption) {
+    const plainPath = getCredentialsPath();
+    if (!fs.existsSync(plainPath)) return;
+    try {
+        const plain = JSON.parse(fs.readFileSync(plainPath, 'utf8'));
+        const merged = { ...DEFAULT_CREDENTIALS, ...readEncryptedCredentials(encryption) };
+        // Keep keys already encrypted unless the plaintext file has a non-empty value for them.
+        for (const [key, value] of Object.entries(plain)) if (value) merged[key] = value;
+        writeEncryptedCredentials(encryption, merged);
+        if (JSON.stringify(readEncryptedCredentials(encryption)) !== JSON.stringify(merged)) throw new Error('encrypted copy did not read back');
+        fs.rmSync(plainPath);
+        console.log('API keys moved to encrypted storage');
+    } catch (error) {
+        console.warn('Could not move API keys to encrypted storage:', error.message);
+    }
+}
+
 function getCredentials() {
-    return readJsonFile(getCredentialsPath(), DEFAULT_CREDENTIALS);
+    const encryption = keyEncryption();
+    if (!encryption) return readJsonFile(getCredentialsPath(), DEFAULT_CREDENTIALS);
+    migratePlaintextCredentials(encryption);
+    try {
+        return { ...DEFAULT_CREDENTIALS, ...readEncryptedCredentials(encryption) };
+    } catch (error) {
+        console.warn('Could not read the encrypted API keys:', error.message);
+        return { ...DEFAULT_CREDENTIALS };
+    }
 }
 
 function setCredentials(credentials) {
-    const current = getCredentials();
-    const updated = { ...current, ...credentials };
-    return writeJsonFile(getCredentialsPath(), updated);
+    const updated = { ...getCredentials(), ...credentials };
+    const encryption = keyEncryption();
+    if (!encryption) return writeJsonFile(getCredentialsPath(), updated);
+    try {
+        writeEncryptedCredentials(encryption, updated);
+        return true;
+    } catch (error) {
+        console.error('Error saving API keys:', error.message);
+        return false;
+    }
 }
 
 function getApiKey() {

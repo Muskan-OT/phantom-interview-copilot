@@ -269,9 +269,22 @@ From the main screen, the first `+` press also waits for the live-audio connecti
       - `fontSize` defaulted to `'medium'`, but the setting is a pixel number, so a fresh install showed "mediumpx". The default is now 20, as the UI assumed.
   - **Not covered:** Credentials and keybind writes still store what they receive. S3 rewrites credential storage; keybinds go to `globalShortcut`, which refuses invalid accelerators.
 
-- [ ] **S3. Encrypt stored API keys**: S
+- [x] **S3. Encrypt stored API keys**: S
   - **Why:** Keys are plain JSON in `%APPDATA%\phantom-config\credentials.json` ([storage.js:65](src/storage.js#L65)).
   - **Done when:** Keys are encrypted with Electron `safeStorage`, and any plaintext file is migrated, then deleted.
+  - **Status:** Done on `dev` ([storage.js](src/storage.js), `keyEncryption`).
+    - Keys live in `credentials.enc`, encrypted with `safeStorage`: DPAPI on Windows, Keychain on macOS, the secret service on Linux.
+    - At startup, and on any later read, a plaintext `credentials.json` is moved in. It is deleted only after the encrypted copy reads back the same; otherwise it stays for the next try.
+      - A plaintext file written later, for example by an older build, fills in only its non-empty keys.
+    - A config reset no longer writes an empty plaintext file.
+    - Where `safeStorage` is unavailable (Linux without a keyring, or plain Node tests), keys stay in plaintext as before.
+    - [storage.encryption.test.js](src/storage.encryption.test.js) uses a fake `safeStorage`. The read-back test fails if the check is removed.
+    - Checked in the real app with real DPAPI:
+      - fake plaintext keys moved in at startup, and the plaintext file was deleted;
+      - neither key is readable in the file;
+      - the page still reads and saves keys;
+      - the emergency erase removes the encrypted file.
+    - On the first start of this build, the keys in your own `credentials.json` move the same way.
 
 - [x] **S4. Stop logging user content and secrets**: S · done: transcripts, questions and answers are logged as lengths; `DEBUG_CONTENT=1` logs the text. The token-in-URL log is in `cloud.js`, which is never loaded and is deleted by C1.
   - **Why:** Every transcript and full answer goes to the console ([openai.js:110](src/utils/openai.js#L110), [:877](src/utils/openai.js#L877)). [cloud.js:40](src/utils/cloud.js#L40) logs a URL that contains the auth token.
@@ -419,7 +432,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - [x] The résumé parser: text and Markdown files, unsupported types, and text cleanup ([resumeParser.test.js](src/utils/resumeParser.test.js)). PDF and DOCX need sample files.
     - [x] The main-window preload: channel allowlist, no leak of the real `ipcRenderer`, and no Node use in page code ([preload.test.js](src/preload.test.js), S1).
   - **Done when:** `npm test` runs them, and every B fix lands with a test.
-  - **Status:** `npm test` runs 22 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
+  - **Status:** `npm test` runs 27 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
 
 - [ ] **T3. Electron smoke test plus a latency regression check**: M
   - **Done when:** A Playwright test using `_electron.launch` checks this flow against mocked AI providers:
