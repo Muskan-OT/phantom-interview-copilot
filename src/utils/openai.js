@@ -11,6 +11,7 @@ const { spawn } = require('child_process');
 const { saveDebugAudio } = require('../audioUtils');
 const { getApiKey, getClaudeApiKey, getPreferences, updatePreference, saveSession, getSession } = require('../storage');
 const { streamClaudeScreenAnswer, describeClaudeError, CLAUDE_MODEL } = require('./claude');
+const latency = require('./latency');
 
 // "Mini" OpenAI models, as requested.
 // Realtime is used ONLY for live speech-to-text. The actual answers are written
@@ -50,6 +51,9 @@ let speechAudioBuffer = [];
 let speechActive = false;
 let whisperFallbackTimer = null;
 
+// L1: wall-clock times of the latest speech_stopped, copied onto the next queued question.
+let lastSpeechStop = {};
+
 // Audio capture variables
 let systemAudioProc = null;
 
@@ -62,6 +66,11 @@ const MAX_RECONNECT_ATTEMPTS = 3;
 // (e.g. no billing credits), so we stop wasting reconnect attempts on it.
 let realtimeNonRetryable = null;
 const RECONNECT_DELAY = 2000;
+
+// S4: logs show only the length of what was said or answered. Set DEBUG_CONTENT=1 to log the text while debugging.
+function redact(text) {
+    return process.env.DEBUG_CONTENT ? text : `[${(text || '').length} chars]`;
+}
 
 function sendToRenderer(channel, data) {
     const windows = BrowserWindow.getAllWindows();
@@ -107,7 +116,7 @@ function saveConversationTurn(transcription, aiResponse) {
     };
 
     conversationHistory.push(conversationTurn);
-    console.log('Saved conversation turn:', conversationTurn);
+    console.log('Saved conversation turn:', redact(conversationTurn.transcription), '->', redact(conversationTurn.ai_response));
 
     sendToRenderer('save-conversation-turn', {
         sessionId: currentSessionId,
@@ -262,14 +271,14 @@ function isAddressedToCandidate(text) {
     ];
     for (const starter of questionStarters) {
         if (lower.startsWith(starter)) {
-            console.log('[SmartQ] Answering (question starter):', t.substring(0, 60));
+            console.log('[SmartQ] Answering (question starter):', redact(t));
             return true;
         }
     }
 
     // Ends with a question mark — always answer
     if (t.endsWith('?')) {
-        console.log('[SmartQ] Answering (ends with ?):', t.substring(0, 60));
+        console.log('[SmartQ] Answering (ends with ?):', redact(t));
         return true;
     }
 
@@ -277,7 +286,7 @@ function isAddressedToCandidate(text) {
 
     // Very short phrases without a question mark or known starter — skip
     if (words.length < 5) {
-        console.log('[SmartQ] Skipped (too short, no ?):', t.substring(0, 60));
+        console.log('[SmartQ] Skipped (too short, no ?):', redact(t));
         return false;
     }
 
@@ -289,13 +298,13 @@ function isAddressedToCandidate(text) {
     ];
     for (const pat of skipPrefixes) {
         if (pat.test(t)) {
-            console.log('[SmartQ] Skipped (acknowledgment):', t.substring(0, 60));
+            console.log('[SmartQ] Skipped (acknowledgment):', redact(t));
             return false;
         }
     }
 
     // Ambiguous — answer by default
-    console.log('[SmartQ] Answering (ambiguous, defaulting true):', t.substring(0, 60));
+    console.log('[SmartQ] Answering (ambiguous, defaulting true):', redact(t));
     return true;
 }
 
@@ -315,7 +324,7 @@ function isCodingQuestion(text) {
 
 // Streams a Chat Completions answer to the renderer. `imageBase64` is optional
 // (jpeg base64) for screenshot questions.
-async function generateAnswer(questionText, imageBase64 = null, imagePrompt = null) {
+async function generateAnswer(questionText, imageBase64 = null, imagePrompt = null, trace = null) {
     const apiKey = getApiKey();
     const claudeApiKey = getClaudeApiKey();
 
@@ -356,6 +365,7 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
         return { success: false, error: 'Already answering' };
     }
     isAnswering = true;
+    latency.begin(trace);
 
     // Feature 3: If the coding overlay is already open, send the question to it.
     // We never auto-open it — the user controls that via the toolbar button.
@@ -394,19 +404,24 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
         ? [{ role: 'system', content: systemPrompt }, { role: 'user', content: userContent }]
         : [{ role: 'system', content: systemPrompt }, ...chatHistory.slice(0, -1), { role: 'user', content: userContent }];
 
-    console.log(`Answering with ${useClaude ? 'Claude' : ANSWER_MODEL} [length=${currentAnswerLength}]:`, (questionText || '[image]').substring(0, 80));
+    console.log(`Answering with ${useClaude ? 'Claude' : ANSWER_MODEL} [length=${currentAnswerLength}]:`, questionText ? redact(questionText) : '[image]');
     sendToRenderer('update-status', 'Thinking...');
 
     // Runs one answer attempt on Claude. Throws with a human-readable message on failure.
     const runClaude = async () => {
         try {
+            latency.stamp(trace, 'sent');
             return await streamClaudeScreenAnswer({
                 apiKey: claudeApiKey,
                 systemPrompt,
                 history: imageBase64 ? [] : chatHistory.slice(0, -1), // screenshots are standalone — see the note above messagesForApi
                 prompt: imagePrompt || questionText || 'Help me with what is on this screen. Give the complete answer.',
                 imageBase64,
-                onText: (text, isFirst) => sendToRenderer(isFirst ? 'new-response' : 'update-response', text),
+                onConnect: () => latency.stamp(trace, 'firstByte'),
+                onText: (text, isFirst) => {
+                    if (isFirst) latency.stamp(trace, 'firstToken');
+                    sendToRenderer(isFirst ? 'new-response' : 'update-response', text);
+                },
             });
         } catch (error) {
             throw new Error(describeClaudeError(error));
@@ -415,6 +430,7 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
 
     // Runs one answer attempt on OpenAI. Throws with a human-readable message on failure.
     const runOpenAI = async () => {
+        latency.stamp(trace, 'sent');
         const response = await fetch('https://api.openai.com/v1/chat/completions', {
             method: 'POST',
             headers: {
@@ -424,6 +440,7 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
             body: JSON.stringify({
                 model: ANSWER_MODEL,
                 stream: true,
+                stream_options: { include_usage: true }, // final chunk carries token counts, incl. cached prompt tokens
                 temperature: 0.6,
                 max_tokens: 2048,
                 messages: messagesForApi,
@@ -435,8 +452,10 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
             console.error('OpenAI answer error:', response.status, errorText);
             throw new Error(`OpenAI error: ${response.status}`);
         }
+        latency.stamp(trace, 'firstByte');
 
         let text = '';
+        let usage = null;
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let isFirst = true;
@@ -456,8 +475,10 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
                 if (data === '[DONE]') continue;
                 try {
                     const json = JSON.parse(data);
+                    if (json.usage) usage = json.usage;
                     const token = json.choices?.[0]?.delta?.content || '';
                     if (token) {
+                        if (isFirst) latency.stamp(trace, 'firstToken');
                         text += token;
                         sendToRenderer(isFirst ? 'new-response' : 'update-response', text);
                         isFirst = false;
@@ -467,7 +488,11 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
                 }
             }
         }
-        return { text, model: ANSWER_MODEL };
+        return {
+            text,
+            model: ANSWER_MODEL,
+            usage: usage && { input: usage.prompt_tokens, cached: usage.prompt_tokens_details?.cached_tokens },
+        };
     };
 
     try {
@@ -492,11 +517,14 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
         for (const attempt of attempts) {
             if (!attempt.available) continue;
             if (lastError) {
+                if (trace) trace.fallback = true;
                 console.log(`${lastError} — falling back to ${attempt.name} for this answer`);
                 sendToRenderer('update-status', `Retrying with ${attempt.name}...`);
             }
             try {
                 const result = await attempt.run();
+                latency.stamp(trace, 'lastToken');
+                if (trace) Object.assign(trace, { provider: attempt.name, usage: result.usage });
                 fullText = result.text;
                 answerModel = result.model || (attempt.name === 'Claude' ? CLAUDE_MODEL : ANSWER_MODEL);
                 lastError = null;
@@ -510,6 +538,7 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
         if (lastError) {
             sendToRenderer('update-status', `Error: ${lastError}`);
             isAnswering = false;
+            latency.finish(trace, false);
             return { success: false, error: lastError };
         }
 
@@ -533,11 +562,13 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
         console.log('Answer completed');
         sendToRenderer('update-status', 'Listening...');
         isAnswering = false;
+        latency.finish(trace, true);
         return { success: true, text: fullText, model: answerModel };
     } catch (error) {
         console.error('Error generating answer:', error);
         sendToRenderer('update-status', 'Error: ' + error.message);
         isAnswering = false;
+        latency.finish(trace, false);
         return { success: false, error: error.message };
     }
 }
@@ -710,7 +741,7 @@ async function whisperFallback() {
         const transcript = (json.text || '').trim();
 
         if (transcript) {
-            console.log('Whisper fallback used — transcript:', transcript.substring(0, 80));
+            console.log('Whisper fallback used — transcript:', redact(transcript));
             queueTranscription(transcript);
         }
     } catch (error) {
@@ -725,6 +756,7 @@ async function whisperFallback() {
 class OpenAIRealtimeSession {
     constructor(ws) {
         this.ws = ws;
+        this.sentAudioMs = 0; // L1: audio sent on this socket, to place speech_stopped's audio_end_ms in wall-clock time
     }
 
     _send(obj) {
@@ -738,6 +770,8 @@ class OpenAIRealtimeSession {
         if (speechActive) {
             speechAudioBuffer.push(base64Pcm16);
         }
+        // PCM16 mono at 24 kHz is 48 bytes per ms.
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) this.sentAudioMs += Buffer.byteLength(base64Pcm16, 'base64') / 48;
         this._send({ type: 'input_audio_buffer.append', audio: base64Pcm16 });
     }
 
@@ -874,7 +908,7 @@ function handleRealtimeMessage(message, session) {
         case 'conversation.item.input_audio_transcription.completed': {
             const text = (message.transcript || '').trim();
             if (text) {
-                console.log('Transcription:', text);
+                console.log('Transcription:', redact(text));
                 // Feature 4: Transcription arrived — cancel Whisper fallback timer
                 if (whisperFallbackTimer) {
                     clearTimeout(whisperFallbackTimer);
@@ -903,6 +937,9 @@ function handleRealtimeMessage(message, session) {
         // Feature 4: Speech stopped — keep buffer, shorten timer to 5s
         case 'input_audio_buffer.speech_stopped': {
             speechActive = false;
+            const now = Date.now();
+            // audio_end_ms is in this session's audio timeline; our sent audio is "now" on that timeline.
+            lastSpeechStop = { vadEvent: now, speechStopped: now - (session.sentAudioMs - message.audio_end_ms) };
             if (whisperFallbackTimer) clearTimeout(whisperFallbackTimer);
             whisperFallbackTimer = setTimeout(() => {
                 whisperFallbackTimer = null;
@@ -949,15 +986,18 @@ function queueTranscription(text) {
         return;
     }
 
+    latency.mark('voice', { ...lastSpeechStop, transcript: Date.now() });
     pendingQuestion = pendingQuestion ? `${pendingQuestion} ${text}` : text;
     sendToRenderer('update-status', 'Hearing question...');
 
     if (pendingTimer) clearTimeout(pendingTimer);
     pendingTimer = setTimeout(() => {
+        latency.mark('voice', { debounce: Date.now() });
+        const trace = latency.take('voice');
         const question = pendingQuestion.trim();
         pendingQuestion = '';
         pendingTimer = null;
-        if (question) generateAnswer(question);
+        if (question) generateAnswer(question, null, null, trace);
     }, QUESTION_DEBOUNCE_MS);
 }
 
@@ -1091,6 +1131,7 @@ function stopMacOSAudioCapture() {
 // the OpenAI backend. The renderer still calls the same channels.
 function setupGeminiIpcHandlers(sessionRef) {
     global.geminiSessionRef = sessionRef;
+    latency.setupLatencyIpc();
 
     ipcMain.handle('initialize-gemini', async (event, apiKey, customPrompt, profile = 'interview', language = 'en-US') => {
         const session = await initializeOpenAISession(apiKey, customPrompt, profile, language);
@@ -1164,7 +1205,7 @@ function setupGeminiIpcHandlers(sessionRef) {
             if (buffer.length < 1000) {
                 return { success: false, error: 'Image buffer too small' };
             }
-            return await generateAnswer(null, data, prompt);
+            return await generateAnswer(null, data, prompt, latency.take('screen'));
         } catch (error) {
             console.error('Error sending image:', error);
             return { success: false, error: error.message };

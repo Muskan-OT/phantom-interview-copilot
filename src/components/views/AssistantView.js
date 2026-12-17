@@ -959,6 +959,14 @@ export class AssistantView extends LitElement {
             if (this.shouldAnimateResponse) {
                 this.dispatchEvent(new CustomEvent('response-animation-complete', { bubbles: true, composed: true }));
             }
+            // L1: a new answer is showing; report once the browser has painted it.
+            const isNewAnswerShown =
+                this._renderedCount !== undefined && this.responses.length > this._renderedCount && this.currentResponseIndex === this.responses.length - 1;
+            if (isNewAnswerShown && window.require) {
+                const { ipcRenderer } = window.require('electron');
+                requestAnimationFrame(() => setTimeout(() => ipcRenderer.send('latency-mark', 'firstRender', Date.now())));
+            }
+            this._renderedCount = this.responses.length;
         }
     }
 

@@ -1,6 +1,7 @@
 const { BrowserWindow, globalShortcut, ipcMain, screen } = require('electron');
 const path = require('node:path');
 const storage = require('../storage');
+const latency = require('./latency');
 
 let mouseEventsIgnored = false;
 
@@ -293,6 +294,7 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
         const analyzeScreen = () => {
             if (mainWindow.isDestroyed()) return;
             console.log('Analyze screen shortcut triggered');
+            latency.start('screen', { keyPress: Date.now() });
             mainWindow.webContents.executeJavaScript(`phantom.handleShortcut('analyze-screen');`).catch(error => {
                 console.error('Error handling analyze screen shortcut:', error);
             });

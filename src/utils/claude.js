@@ -10,7 +10,7 @@ const CLAUDE_MODEL = 'claude-opus-5';
 // Streams an answer for a screenshot, or for a plain text/voice question when used as the
 // OpenAI fallback (imageBase64 omitted). `onText(fullTextSoFar, isFirst)` fires on every text
 // delta so the renderer can update the response live.
-async function streamClaudeScreenAnswer({ apiKey, systemPrompt, history, prompt, imageBase64, onText }) {
+async function streamClaudeScreenAnswer({ apiKey, systemPrompt, history, prompt, imageBase64, onText, onConnect }) {
     const client = new Anthropic({ apiKey });
 
     // The Messages API requires the conversation to start with a user turn.
@@ -34,6 +34,8 @@ async function streamClaudeScreenAnswer({ apiKey, systemPrompt, history, prompt,
         messages: [...priorTurns.map(m => ({ role: m.role, content: m.content })), { role: 'user', content: userContent }],
     });
 
+    if (onConnect) stream.on('connect', onConnect); // response headers received
+
     let fullText = '';
     stream.on('text', delta => {
         if (!delta) return;
@@ -46,7 +48,15 @@ async function streamClaudeScreenAnswer({ apiKey, systemPrompt, history, prompt,
     if (message.stop_reason === 'refusal' && !fullText.trim()) {
         throw new Error('Claude declined to answer this screen');
     }
-    return { text: fullText, model: message.model || CLAUDE_MODEL };
+    const u = message.usage || {};
+    return {
+        text: fullText,
+        model: message.model || CLAUDE_MODEL,
+        usage: {
+            input: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0),
+            cached: u.cache_read_input_tokens || 0,
+        },
+    };
 }
 
 function describeClaudeError(error) {

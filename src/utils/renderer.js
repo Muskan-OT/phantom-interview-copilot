@@ -567,6 +567,11 @@ const MANUAL_SCREENSHOT_PROMPT = `Answer what is on this screen, as concisely as
 - MCQ or cognitive/aptitude/reasoning question: ONLY the answer — the correct option or final value, nothing else, no explanation, unless it explicitly asks you to explain.
 - Any other question: a direct answer with only the context needed to answer it fully. No theory, no code.`;
 
+// L1 latency trace step; the main process ignores it in packaged builds.
+function markLatency(step) {
+    ipcRenderer.send('latency-mark', step, Date.now());
+}
+
 // Sends a jpeg (base64) with the screen prompt; the answer streams back via new-response/update-response.
 async function sendScreenshotForAnalysis(base64data) {
     const result = await ipcRenderer.invoke('send-image-content', {
@@ -593,6 +598,7 @@ async function captureManualScreenshot(imageQuality = null) {
             phantom.addNewResponse(`Error: could not capture the screen (${still.error})`);
             return;
         }
+        markLatency('imageEncoded'); // the still frame comes back already encoded
         await sendScreenshotForAnalysis(still.data);
         return;
     }
@@ -636,6 +642,7 @@ async function captureManualScreenshot(imageQuality = null) {
     offscreenCanvas.width = destW;
     offscreenCanvas.height = destH;
     offscreenContext.drawImage(hiddenVideo, 0, 0, destW, destH);
+    markLatency('frameCaptured');
 
     let qualityValue;
     switch (quality) {
@@ -669,6 +676,7 @@ async function captureManualScreenshot(imageQuality = null) {
                 }
 
                 console.log(`Sending image: ${destW}x${destH}, ~${Math.round(base64data.length / 1024)}KB`);
+                markLatency('imageEncoded');
 
                 // Send image with prompt to HTTP API (response streams via IPC events)
                 const result = await ipcRenderer.invoke('send-image-content', {
