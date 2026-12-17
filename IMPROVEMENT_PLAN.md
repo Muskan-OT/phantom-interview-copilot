@@ -363,9 +363,20 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - **Why:** The analyze-screen shortcut is a bare `Plus`, plus the numpad `+` ([window.js:151](src/utils/window.js#L151), [:303](src/utils/window.js#L303)). Both are registered for the app's whole lifetime.
   - **Done when:** The default uses a modifier key, or shortcuts without a modifier are registered only while a session is active.
 
-- [ ] **B9. Screen capture picks the wrong monitor**: S
+- [x] **B9. Screen capture picks the wrong monitor**: S
   - **Why:** The capture handler always takes `sources[0]` ([window.js:82](src/utils/window.js#L82)), and the still-frame fallback always uses the primary display ([window.js:386](src/utils/window.js#L386)).
   - **Done when:** By default it captures the display Phantom is on, and the user can pick another.
+  - **Status:** Done on `dev` ([window.js](src/utils/window.js), `captureDisplay`).
+    - The live stream and the still frame both capture the display Phantom is on.
+    - Customize → Audio Input → **Screen to Capture** lists each display by name and size and saves the pick in the `screenDisplay` setting. A picked display that is no longer connected falls back to the one Phantom is on.
+    - The live stream picks its display when a session starts, so a change applies from the next session. The still frame picks each time.
+    - [window.test.js](src/utils/window.test.js) covers the choice. It fails if the picked display is ignored.
+    - Checked in the real app on a two-monitor setup (laptop screen plus a DELL P2214H in portrait):
+      - auto with Phantom on either monitor captures that monitor;
+      - each picked monitor is captured;
+      - an unplugged pick falls back;
+      - the picker lists both monitors and saves the choice.
+      - Before the fix, every case captured Screen 1.
 
 - [ ] **B10. Small bugs**: S in total
   - [x] `index.html` loads a `script.js` that doesn't exist. Done: the tag is removed.
@@ -432,7 +443,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - [x] The résumé parser: text and Markdown files, unsupported types, and text cleanup ([resumeParser.test.js](src/utils/resumeParser.test.js)). PDF and DOCX need sample files.
     - [x] The main-window preload: channel allowlist, no leak of the real `ipcRenderer`, and no Node use in page code ([preload.test.js](src/preload.test.js), S1).
   - **Done when:** `npm test` runs them, and every B fix lands with a test.
-  - **Status:** `npm test` runs 27 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
+  - **Status:** `npm test` runs 29 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
 
 - [ ] **T3. Electron smoke test plus a latency regression check**: M
   - **Done when:** A Playwright test using `_electron.launch` checks this flow against mocked AI providers:

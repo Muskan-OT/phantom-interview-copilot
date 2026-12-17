@@ -34,6 +34,7 @@ const DEFAULT_PREFERENCES = {
     contextIntake: {},
     answerLength: 'full',
     screenProvider: 'openai',
+    screenDisplay: 'auto', // 'auto' is the display Phantom is on, otherwise a display id
     theme: 'dark',
 };
 

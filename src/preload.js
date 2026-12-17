@@ -8,6 +8,7 @@ const INVOKE = new Set([
     'close-session',
     'generate-debrief',
     'get-app-version',
+    'get-displays',
     'initialize-cloud',
     'initialize-gemini',
     'initialize-local',

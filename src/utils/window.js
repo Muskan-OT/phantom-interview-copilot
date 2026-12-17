@@ -5,6 +5,16 @@ const latency = require('./latency');
 
 let mouseEventsIgnored = false;
 
+// The display to capture: the one picked in settings while it is connected, otherwise the one Phantom is on.
+function captureDisplay(mainWindow) {
+    const picked = storage.getPreferences().screenDisplay;
+    return screen.getAllDisplays().find(d => String(d.id) === picked) || screen.getDisplayMatching(mainWindow.getBounds());
+}
+
+function sourceForDisplay(sources, display) {
+    return sources.find(s => s.display_id === String(display.id)) || sources[0];
+}
+
 // Snap presets (width × height). User can cycle between them or resize freely.
 const SNAP_COMPACT  = { width: 300,  height: 680 };
 const SNAP_MEDIUM   = { width: 460,  height: 620 };
@@ -83,7 +93,7 @@ function createWindow(sendToRenderer, geminiSessionRef) {
     session.defaultSession.setDisplayMediaRequestHandler(
         (request, callback) => {
             desktopCapturer.getSources({ types: ['screen'] }).then(sources => {
-                callback({ video: sources[0], audio: 'loopback' });
+                callback({ video: sourceForDisplay(sources, captureDisplay(mainWindow)), audio: 'loopback' });
             });
         },
         { useSystemPicker: true }
@@ -385,10 +395,18 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
     });
 
     // Still-frame screen grab for when the renderer has no live capture stream yet.
+    ipcMain.handle('get-displays', () => {
+        const primaryId = screen.getPrimaryDisplay().id;
+        return screen.getAllDisplays().map((d, i) => ({
+            id: String(d.id),
+            label: `${d.label || `Display ${i + 1}`} (${d.size.width}×${d.size.height}${d.id === primaryId ? ', main' : ''})`,
+        }));
+    });
+
     ipcMain.handle('capture-screen-still', async () => {
         try {
             const { desktopCapturer } = require('electron');
-            const display = screen.getPrimaryDisplay();
+            const display = captureDisplay(mainWindow);
             const scale = Math.min(1, 1280 / display.size.width);
             const sources = await desktopCapturer.getSources({
                 types: ['screen'],
@@ -397,7 +415,7 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
                     height: Math.round(display.size.height * scale),
                 },
             });
-            const source = sources.find(s => s.display_id === String(display.id)) || sources[0];
+            const source = sourceForDisplay(sources, display);
             if (!source || source.thumbnail.isEmpty()) {
                 return { success: false, error: 'No screen source available' };
             }
@@ -410,6 +428,8 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
 }
 
 module.exports = {
+    captureDisplay,
+    sourceForDisplay,
     createWindow,
     getDefaultKeybinds,
     updateGlobalShortcuts,

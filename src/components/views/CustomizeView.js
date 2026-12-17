@@ -185,6 +185,8 @@ export class CustomizeView extends LitElement {
         backgroundTransparency: { type: Number },
         fontSize: { type: Number },
         theme: { type: String },
+        screenDisplay: { type: String },
+        displays: { type: Array },
         onProfileChange: { type: Function },
         onLanguageChange: { type: Function },
         onImageQualityChange: { type: Function },
@@ -218,6 +220,8 @@ export class CustomizeView extends LitElement {
         this.audioMode = 'speaker_only';
         this.customPrompt = '';
         this.theme = 'dark';
+        this.screenDisplay = 'auto';
+        this.displays = [];
         this._loadFromStorage();
     }
 
@@ -234,6 +238,8 @@ export class CustomizeView extends LitElement {
             this.audioMode = prefs.audioMode ?? 'speaker_only';
             this.customPrompt = prefs.customPrompt ?? '';
             this.theme = prefs.theme ?? 'dark';
+            this.screenDisplay = prefs.screenDisplay ?? 'auto';
+            this.displays = (await window.electron?.ipcRenderer.invoke('get-displays')) ?? [];
             if (keybinds) {
                 this.keybinds = { ...this.getDefaultKeybinds(), ...keybinds };
             }
@@ -357,6 +363,11 @@ export class CustomizeView extends LitElement {
     async handleCustomPromptInput(e) {
         this.customPrompt = e.target.value;
         await phantom.storage.updatePreference('customPrompt', this.customPrompt);
+    }
+
+    async handleScreenDisplaySelect(e) {
+        this.screenDisplay = e.target.value;
+        await phantom.storage.updatePreference('screenDisplay', this.screenDisplay);
     }
 
     async handleAudioModeSelect(e) {
@@ -534,6 +545,7 @@ export class CustomizeView extends LitElement {
                 selectedScreenshotInterval: '5',
                 selectedImageQuality: 'medium',
                 audioMode: 'speaker_only',
+                screenDisplay: 'auto',
                 fontSize: 20,
                 backgroundTransparency: 0.8,
                 googleSearchEnabled: false,
@@ -556,6 +568,7 @@ export class CustomizeView extends LitElement {
             this.selectedLanguage = defaults.selectedLanguage;
             this.selectedImageQuality = defaults.selectedImageQuality;
             this.audioMode = defaults.audioMode;
+            this.screenDisplay = defaults.screenDisplay;
             this.fontSize = defaults.fontSize;
             this.backgroundTransparency = defaults.backgroundTransparency;
             this.googleSearchEnabled = defaults.googleSearchEnabled;
@@ -638,6 +651,14 @@ export class CustomizeView extends LitElement {
                             <option value="medium">Medium Quality</option>
                             <option value="low">Low Quality</option>
                         </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Screen to Capture</label>
+                        <select class="control" .value=${this.screenDisplay} @change=${this.handleScreenDisplaySelect}>
+                            <option value="auto">The screen Phantom is on</option>
+                            ${this.displays.map(d => html`<option value=${d.id}>${d.label}</option>`)}
+                        </select>
+                        <div class="form-help">Takes effect when the next session starts.</div>
                     </div>
                 </div>
             </section>
