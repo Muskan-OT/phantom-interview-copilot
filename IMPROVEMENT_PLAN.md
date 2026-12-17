@@ -340,9 +340,17 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - A replaced answer keeps its partial text on screen, is not saved to history, shows no error, and triggers no provider fallback. The L1 line marks it `REPLACED`.
     - Checked in an Electron script with a slow fake stream: voice replaces voice, screen replaces screen, voice waits for screen, and no error status reaches the window. Aborting stops an OpenAI stream within 7 ms and a Claude stream within 5 ms. A permanent version of this check needs T3.
 
-- [ ] **B4. The Whisper fallback answers half-finished questions, sometimes twice**: M
+- [x] **B4. The Whisper fallback answers half-finished questions, sometimes twice**: M
   - **Why:** A 7-second timer starts when speech begins ([openai.js:890](src/utils/openai.js#L890)). A question longer than 7 seconds is transcribed from partial audio and answered, then answered again when the real transcript arrives.
   - **Done when:** The fallback runs only after speech stops with no transcript, and a late transcript is de-duplicated.
+  - **Status:** Done on `dev` (`holdUtterance` and `fallBackToWhisper` in [openai.js](src/utils/openai.js)).
+    - Audio is kept per utterance, by realtime item id. Nothing is transcribed while someone is still speaking.
+    - After speech stops, Whisper runs for that utterance only if its transcript fails or is empty (at once), or if none arrives within 5 s.
+    - Whichever of the transcript and the Whisper result comes second is dropped, so each utterance is answered once.
+    - Speech cut off by a dropped connection goes to Whisper straight away, since its transcript will never come.
+    - Pausing listening or ending the session drops anything still waiting.
+    - [whisperFallback.test.js](src/utils/whisperFallback.test.js) covers it: a 12-second question, a failed transcript, and no transcript, each followed by a late transcript. Run against the old code, it fails at "no Whisper call mid-question".
+    - The L12 realtime-event check in Electron gives the same results as before.
 
 - [ ] **B5. "Mic + speaker" audio mode corrupts the audio**: M
   - **Why:** Microphone and system audio are appended chunk by chunk to the same realtime buffer ([openai.js:1109–1129](src/utils/openai.js#L1109-L1129)), interleaving two streams on one timeline. The candidate's own speech also gets answered.
@@ -457,7 +465,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - [x] The résumé parser: text and Markdown files, unsupported types, and text cleanup ([resumeParser.test.js](src/utils/resumeParser.test.js)). PDF and DOCX need sample files.
     - [x] The main-window preload: channel allowlist, no leak of the real `ipcRenderer`, and no Node use in page code ([preload.test.js](src/preload.test.js), S1).
   - **Done when:** `npm test` runs them, and every B fix lands with a test.
-  - **Status:** `npm test` runs 31 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
+  - **Status:** `npm test` runs 32 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
 
 - [ ] **T3. Electron smoke test plus a latency regression check**: M
   - **Done when:** A Playwright test using `_electron.launch` checks this flow against mocked AI providers:

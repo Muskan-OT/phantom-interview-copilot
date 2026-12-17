@@ -67,9 +67,12 @@ let currentAnswerLength = 'full'; // 'quick' | 'full' | 'verbose'
 let listeningEnabled = true;
 
 // Feature 4: Whisper fallback audio buffering
-let speechAudioBuffer = [];
+let speechAudioBuffer = []; // audio of the utterance being spoken
 let speechActive = false;
-let whisperFallbackTimer = null;
+// B4: each finished utterance, by realtime item id, waits here for its transcript. If none comes, or it is
+// empty or failed, Whisper transcribes that utterance; whichever of the two comes second is dropped.
+const utterances = new Map(); // item id -> { audio, timer, settled }
+const WHISPER_FALLBACK_MS = 5000;
 
 // L1: wall-clock times of the latest speech_stopped, copied onto the next queued question.
 let lastSpeechStop = {};
@@ -804,8 +807,33 @@ function buildMultipartBody(wavBuffer, filename, boundary, languageCode) {
     return Buffer.concat([head, wavBuffer, modelPart, languagePart, closing]);
 }
 
-async function whisperFallback() {
-    if (speechAudioBuffer.length === 0) return;
+function clearUtterances() {
+    for (const u of utterances.values()) clearTimeout(u.timer);
+    utterances.clear();
+    speechAudioBuffer = [];
+    speechActive = false;
+}
+
+// Speech stopped: keep that utterance's audio until its transcript arrives.
+function holdUtterance(itemId) {
+    const u = { audio: speechAudioBuffer, settled: false };
+    speechAudioBuffer = [];
+    u.timer = setTimeout(() => fallBackToWhisper(itemId), WHISPER_FALLBACK_MS);
+    utterances.set(itemId, u);
+}
+
+function fallBackToWhisper(itemId) {
+    const u = utterances.get(itemId);
+    if (!u || u.settled) return;
+    clearTimeout(u.timer);
+    u.settled = true;
+    const audio = u.audio;
+    u.audio = null;
+    whisperFallback(audio);
+}
+
+async function whisperFallback(audioChunks) {
+    if (!audioChunks?.length) return;
 
     console.log('Whisper fallback triggered — transcribing buffered audio');
 
@@ -814,9 +842,7 @@ async function whisperFallback() {
 
     try {
         // Merge all base64 chunks into one PCM buffer
-        const pcmChunks = speechAudioBuffer.map(b64 => Buffer.from(b64, 'base64'));
-        const pcmBuffer = Buffer.concat(pcmChunks);
-        speechAudioBuffer = [];
+        const pcmBuffer = Buffer.concat(audioChunks.map(b64 => Buffer.from(b64, 'base64')));
 
         if (pcmBuffer.length < 2400) {
             // Too short to be meaningful (< 0.05s at 24kHz 16-bit)
@@ -991,6 +1017,13 @@ async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'int
                 sendToRenderer('update-status', 'Session closed');
                 return;
             }
+            if (speechActive) {
+                // B4: the transcript of speech cut off by the close will never come.
+                speechActive = false;
+                const itemId = `closed-${Date.now()}`;
+                holdUtterance(itemId);
+                fallBackToWhisper(itemId);
+            }
             if (realtimeNonRetryable) {
                 console.log('Not reconnecting — non-retryable error:', realtimeNonRetryable);
                 sendToRenderer('update-status', 'Live listening unavailable (OpenAI): ' + realtimeNonRetryable);
@@ -1021,55 +1054,46 @@ function handleRealtimeMessage(message, session) {
         case 'conversation.item.input_audio_transcription.failed': {
             partialTranscripts.delete(message.item_id);
             restoreHeard();
+            fallBackToWhisper(message.item_id);
             break;
         }
 
         case 'conversation.item.input_audio_transcription.completed': {
             partialTranscripts.delete(message.item_id);
             const text = (message.transcript || '').trim();
-            if (text) {
-                console.log('Transcription:', redact(text));
-                // Feature 4: Transcription arrived — cancel Whisper fallback timer
-                if (whisperFallbackTimer) {
-                    clearTimeout(whisperFallbackTimer);
-                    whisperFallbackTimer = null;
-                }
-                speechAudioBuffer = [];
-                queueTranscription(text);
-            } else {
+            const u = utterances.get(message.item_id);
+            if (!text) {
                 restoreHeard();
+                fallBackToWhisper(message.item_id);
+            } else if (u?.settled) {
+                // Whisper already answered this utterance.
+                utterances.delete(message.item_id);
+                restoreHeard();
+            } else {
+                console.log('Transcription:', redact(text));
+                if (u) {
+                    clearTimeout(u.timer);
+                    utterances.delete(message.item_id);
+                }
+                queueTranscription(text);
             }
             break;
         }
 
-        // Feature 4: Speech started — begin buffering and start fallback timer
+        // Feature 4: Speech started — buffer this utterance's audio for the Whisper fallback
         case 'input_audio_buffer.speech_started': {
             sendToRenderer('update-status', 'Hearing...');
             speechActive = true;
             speechAudioBuffer = [];
-            if (whisperFallbackTimer) clearTimeout(whisperFallbackTimer);
-            whisperFallbackTimer = setTimeout(() => {
-                whisperFallbackTimer = null;
-                if (speechActive || speechAudioBuffer.length > 0) {
-                    whisperFallback();
-                }
-            }, 7000);
             break;
         }
 
-        // Feature 4: Speech stopped — keep buffer, shorten timer to 5s
         case 'input_audio_buffer.speech_stopped': {
             speechActive = false;
+            holdUtterance(message.item_id);
             const now = Date.now();
             // audio_end_ms is in this session's audio timeline; our sent audio is "now" on that timeline.
             lastSpeechStop = { vadEvent: now, speechStopped: now - (session.sentAudioMs - message.audio_end_ms) };
-            if (whisperFallbackTimer) clearTimeout(whisperFallbackTimer);
-            whisperFallbackTimer = setTimeout(() => {
-                whisperFallbackTimer = null;
-                if (speechAudioBuffer.length > 0) {
-                    whisperFallback();
-                }
-            }, 5000);
             break;
         }
 
@@ -1297,27 +1321,13 @@ function setupGeminiIpcHandlers(sessionRef) {
     ipcMain.handle('toggle-listening', async () => {
         listeningEnabled = !listeningEnabled;
         // Reset speech buffer when pausing so stale audio doesn't trigger a whisper call.
-        if (!listeningEnabled) {
-            speechAudioBuffer = [];
-            speechActive = false;
-            if (whisperFallbackTimer) {
-                clearTimeout(whisperFallbackTimer);
-                whisperFallbackTimer = null;
-            }
-        }
+        if (!listeningEnabled) clearUtterances();
         return { listening: listeningEnabled };
     });
 
     ipcMain.handle('set-listening', async (event, { enabled }) => {
         listeningEnabled = !!enabled;
-        if (!listeningEnabled) {
-            speechAudioBuffer = [];
-            speechActive = false;
-            if (whisperFallbackTimer) {
-                clearTimeout(whisperFallbackTimer);
-                whisperFallbackTimer = null;
-            }
-        }
+        if (!listeningEnabled) clearUtterances();
         return { listening: listeningEnabled };
     });
 
@@ -1372,6 +1382,7 @@ function setupGeminiIpcHandlers(sessionRef) {
 
     ipcMain.handle('close-session', async () => {
         setSessionShortcuts(false);
+        clearUtterances();
         try {
             stopMacOSAudioCapture();
             isUserClosing = true;
@@ -1510,4 +1521,5 @@ module.exports = {
     readChatStream,
     queueTranscription,
     handleRealtimeMessage,
+    OpenAIRealtimeSession,
 };
