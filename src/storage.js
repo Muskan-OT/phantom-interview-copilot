@@ -414,7 +414,9 @@ function saveSession(sessionId, data) {
         customPrompt: data.customPrompt || existingSession?.customPrompt || null,
         // Conversation data
         conversationHistory: data.conversationHistory || existingSession?.conversationHistory || [],
-        screenAnalysisHistory: data.screenAnalysisHistory || existingSession?.screenAnalysisHistory || []
+        screenAnalysisHistory: data.screenAnalysisHistory || existingSession?.screenAnalysisHistory || [],
+        // Post-session debrief; later partial saves must not drop it
+        debrief: data.debrief || existingSession?.debrief || null
     };
     return writeJsonFile(sessionPath, sessionData);
 }

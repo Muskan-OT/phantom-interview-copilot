@@ -645,12 +645,15 @@ export class PhantomApp extends LitElement {
                 this.currentView = 'debrief';
                 this.requestUpdate();
 
-                // Fire and forget — the 'debrief-ready' IPC event updates the view
-                ipcRenderer.invoke('generate-debrief', null).catch(e => {
-                    console.warn('Debrief generation failed:', e);
-                    this._debriefLoading = false;
-                    this.requestUpdate();
-                });
+                // 'debrief-ready' only fires when a debrief was produced (not for screen-only
+                // sessions, no OpenAI key, or an API error), so stop the spinner either way.
+                ipcRenderer
+                    .invoke('generate-debrief', null)
+                    .catch(e => console.warn('Debrief generation failed:', e))
+                    .finally(() => {
+                        this._debriefLoading = false;
+                        this.requestUpdate();
+                    });
             } else {
                 this.sessionActive = false;
                 this._stopTimer();

@@ -409,6 +409,17 @@ export class HistoryView extends LitElement {
             `);
         }
 
+        if (this.activeTab === 'debrief') {
+            const debrief = this.selectedSession.debrief;
+            if (!debrief) return html`<div class="empty">No debrief saved for this session.</div>`;
+            // Plain text on purpose: rendering model output as HTML is unsafe with nodeIntegration on
+            return html`
+                <div class="message-row screen">
+                    <div class="message"><div class="message-body">${debrief}</div></div>
+                </div>
+            `;
+        }
+
         const profile = this.selectedSession.profile;
         const prompt = this.selectedSession.customPrompt;
         if (!profile && !prompt) return html`<div class="empty">No context saved for this session.</div>`;
@@ -486,6 +497,9 @@ export class HistoryView extends LitElement {
                 </button>
                 <button class="tab-btn ${this.activeTab === 'screen' ? 'active' : ''}" @click=${() => { this.activeTab = 'screen'; }}>
                     Screen (${screenCount})
+                </button>
+                <button class="tab-btn ${this.activeTab === 'debrief' ? 'active' : ''}" @click=${() => { this.activeTab = 'debrief'; }}>
+                    Debrief
                 </button>
                 <button class="tab-btn ${this.activeTab === 'context' ? 'active' : ''}" @click=${() => { this.activeTab = 'context'; }}>
                     Context
