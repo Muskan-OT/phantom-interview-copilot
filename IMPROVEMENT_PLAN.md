@@ -34,12 +34,12 @@ Each item says why it matters, with file references, and what "done" means.
 |---|---|---|
 | Server turn detection waits for silence | 800 ms, fixed | [openai.js:810](src/utils/openai.js#L810) |
 | Transcribe the turn (`gpt-4o-mini-transcribe`) | not measured | realtime session |
-| App waits for more fragments (debounce) | 1,100 ms, fixed | [openai.js:39](src/utils/openai.js#L39) |
+| ~~App waits for more fragments (debounce)~~ | ~~1,100 ms, fixed~~ removed by L3 | [openai.js:41](src/utils/openai.js#L41) |
 | Open the HTTPS request (often a fresh TLS handshake, see L4) | ~100–300 ms, estimated | [openai.js:418](src/utils/openai.js#L418) |
 | Model time to first token, on a ~5k-token prompt | not measured | `gpt-4.1-mini` |
 | Re-render the whole answer on every token | grows with answer length | [AssistantView.js:953](src/components/views/AssistantView.js#L953) |
 
-About **1.9 s of fixed waiting** happens before the request is even sent.
+About **1.9 s of fixed waiting** happened before the request was even sent. L3 removed the 1.1 s debounce, which leaves the 0.8 s silence wait (L2).
 
 **Screen path:**
 1. The `+` key is pressed.
@@ -61,7 +61,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 - [ ] **L1. Measure before changing anything**: S, do first
   - **Why:** Nothing on the path above has timing data today, so every other L item would be guesswork.
   - **Done when:**
-    - Each voice answer logs one line with timestamps for: speech stopped, transcript ready, debounce fired, request sent, first byte, first token rendered, last token.
+    - Each voice answer logs one line with timestamps for: speech stopped, transcript ready, request sent, first byte, first token rendered, last token. (It also logged "debounce fired" until L3 removed the debounce.)
     - Each screen answer logs one line with timestamps for: key press, frame captured, image encoded, request sent, first token, rendered.
     - A dev-only readout shows rolling p50 and p90.
     - Baseline numbers for 20 voice and 20 screen questions are recorded in this file.
@@ -69,16 +69,24 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - **Check on the first run:** if the gap between `speechStopped` and `vadEvent` is only about 100–200 ms, OpenAI's `audio_end_ms` already includes the 800 ms silence, and `speechStopped` needs moving 800 ms earlier.
 
 - [ ] **L2. Cut the fixed waits**: S
-  - **Why:** 800 ms of silence detection plus the 1,100 ms debounce add up to 1.9 s per question. The debounce exists because questions arrive in fragments.
+  - **Why:** 800 ms of silence detection plus the 1,100 ms debounce added up to 1.9 s per question. The debounce existed because questions arrive in fragments.
+  - **Status:** L3 removed the debounce: every fragment is answered at once. What is left is the 800 ms silence wait.
   - **What to try:**
-    - Lower the debounce to about 300 ms.
-    - Try the realtime API's semantic turn detection, which ends a turn when the sentence sounds finished and so produces fewer fragments.
+    - ~~Lower the debounce to about 300 ms.~~ Done differently, by L3.
+    - Try the realtime API's semantic turn detection, which ends a turn when the sentence sounds finished and so produces fewer fragments. Compare split questions and `speechStopped→transcript` in L1 before and after.
   - **Done when:** L1 shows less dead time between the end of speech and the request, with no rise in split questions. Count split questions in the L1 logs.
 
-- [ ] **L3. Start answering speculatively**: M · needs B3
-  - **Why:** Most questions are a single fragment, yet all of them pay the debounce.
+- [x] **L3. Start answering speculatively**: M · needs B3 · done
+  - **Why:** Most questions are a single fragment, yet all of them paid the debounce.
   - **What to do:** Send the request as soon as a transcript completes. If another fragment arrives within the merge window, abort the request with an `AbortController` and restart with the merged question.
   - **Done when:** Single-fragment questions have no debounce delay, and aborted requests are counted in the L1 logs.
+  - **What was done** ([openai.js](src/utils/openai.js), `queueTranscription`):
+    - Each fragment is answered at once. A fragment within 1.1 s of the previous one (the old debounce, so the same fragments merge as before) extends the question, and B3 replaces the answer under way.
+    - The merged question replaces the fragment in the chat history. If the cut-off answer had already shown text, the new answer overwrites that card instead of adding a second one.
+    - The L1 line marks a cut-off request `REPLACED` and shows how many fragments the question had. The `debounce` step is gone from the voice line.
+    - Checked in an Electron script with a fake stream: a single question was sent 18 ms after its transcript (previously 1,100 ms). Two fragments 300 ms apart gave one merged question and one card. A fragment 1.6 s later started a new question.
+    - Each merge sends one extra request that is cut off. Its ~5k input tokens cost at most about $0.002 on `gpt-4.1-mini`, and less when the prompt is cached.
+    - Known gap: when a merge overwrites a card, L1 records no `firstRender` for it, because the renderer only marks new cards.
 
 - [ ] **L4. Keep connections warm**: S
   - **Why:**
@@ -266,9 +274,13 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - [x] Claude-only sessions set the profile and custom prompt too: the Claude-only start path now sends them through `start-new-session`, which checks they are strings. Checked in an Electron script against a fake Anthropic API: before the change Claude's system prompt had no CV and no interview profile; now it has both.
     - [ ] A permanent test covers it. It needs Electron, so it comes with T3.
 
-- [ ] **B3. Questions asked during an answer are dropped**: M
-  - **Why:** `generateAnswer` returns "Already answering" while an answer is still streaming ([openai.js:354](src/utils/openai.js#L354)). A follow-up question, or pressing `+` mid-answer, is lost. L3 needs this fixed first.
+- [x] **B3. Questions asked during an answer are dropped**: M · done
+  - **Why:** `generateAnswer` returned "Already answering" while an answer was still streaming. A follow-up question, or pressing `+` mid-answer, was lost. L3 needs this fixed first.
   - **Done when:** New requests either queue, or cancel the current answer through an `AbortController`. The user never sees "Already answering".
+  - **What was done** ([openai.js](src/utils/openai.js), `generateAnswer`):
+    - A newer question cancels the answer being written, on both providers, and is answered at once. A voice question that arrives during a screen answer waits for it to finish instead, because the user asked for the screen answer with the key press.
+    - A replaced answer keeps its partial text on screen, is not saved to history, shows no error, and triggers no provider fallback. The L1 line marks it `REPLACED`.
+    - Checked in an Electron script with a slow fake stream: voice replaces voice, screen replaces screen, voice waits for screen, and no error status reaches the window. Aborting stops an OpenAI stream within 7 ms and a Claude stream within 5 ms. A permanent version of this check needs T3.
 
 - [ ] **B4. The Whisper fallback answers half-finished questions, sometimes twice**: M
   - **Why:** A 7-second timer starts when speech begins ([openai.js:890](src/utils/openai.js#L890)). A question longer than 7 seconds is transcribed from partial audio and answered, then answered again when the real transcript arrives.
@@ -370,7 +382,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - `npm test`
     - `npm audit --omit=dev --audit-level=high`
     - `electron-forge package` on Windows, macOS and Linux
-  - **Status:** the skeleton is in ([ci.yml](.github/workflows/ci.yml)): `npm ci` and `npm test` on Ubuntu, for every pull request and every push to `master` or `dev`. It has not run on GitHub yet. Still to add: `prettier --check` and lint (C4; the older files are not formatted yet), `npm audit` (after S5; it fails today), and packaging on three operating systems.
+  - **Status:** the skeleton is in ([ci.yml](.github/workflows/ci.yml)): `npm ci` and `npm test` on Ubuntu, for every pull request and every push to `master` or `dev`. Its first run on GitHub passed (2026-12-17). Still to add: `prettier --check` and lint (C4; the older files are not formatted yet), `npm audit` (after S5; it fails today), and packaging on three operating systems.
 
 ---
 
