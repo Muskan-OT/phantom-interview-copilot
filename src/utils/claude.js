@@ -81,11 +81,16 @@ async function streamClaudeScreenAnswer({ apiKey, systemPrompt, history, prompt,
     };
 }
 
+// U2: each message says what to do about it.
 function describeClaudeError(error) {
-    if (error instanceof Anthropic.AuthenticationError) return 'Invalid Claude API key';
-    if (error instanceof Anthropic.PermissionDeniedError) return 'Claude API key does not have access to this model';
-    if (error instanceof Anthropic.RateLimitError) return 'Claude rate limit reached - try again shortly';
-    if (error instanceof Anthropic.APIConnectionError) return 'Could not reach the Claude API - check your connection';
+    if (error instanceof Anthropic.AuthenticationError) return 'Anthropic rejected the Claude API key. Check the Claude key on the start screen.';
+    if (error instanceof Anthropic.PermissionDeniedError) return 'Your Claude API key does not have access to this model. Check its permissions at console.anthropic.com.';
+    if (error instanceof Anthropic.APIError && /credit balance is too low/i.test(error.message)) {
+        return 'Your Anthropic account is out of credit. Add credit at console.anthropic.com, then try again.';
+    }
+    if (error instanceof Anthropic.RateLimitError) return 'Claude rate limit reached. Wait a few seconds and try again.';
+    if (error instanceof Anthropic.APIConnectionError) return 'Could not reach Claude. Check your internet connection.';
+    if (error instanceof Anthropic.APIError && error.status >= 500) return `Claude is having trouble (error ${error.status}). Try again shortly.`;
     if (error instanceof Anthropic.APIError) return `Claude error ${error.status ?? ''}: ${error.message}`;
     return error.message;
 }

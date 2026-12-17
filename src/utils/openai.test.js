@@ -33,6 +33,7 @@ const {
     generateSessionDebrief,
     sendSpeakerAudio,
     sendMicAudio,
+    describeOpenAIError,
 } = require('./openai');
 const storage = require('../storage');
 
@@ -124,7 +125,7 @@ test('the debrief uses whichever key is set, covers screen-only sessions and rep
     );
     assert.match(fetchCalls[0].messages[1].content, /Q: What is a closure\?/);
     reply = { status: 429, body: { error: { message: 'Rate limit reached' } } };
-    await assert.rejects(generateSessionDebrief([], screenOnly, 'interview'), /OpenAI error 429: Rate limit reached/);
+    await assert.rejects(generateSessionDebrief([], screenOnly, 'interview'), /OpenAI rate limit reached/);
 });
 
 test('mic and speaker audio are mixed into one stream, and the mic alone is sent as is (B5)', t => {
@@ -150,4 +151,19 @@ test('mic and speaker audio are mixed into one stream, and the mic alone is sent
     t.mock.timers.tick(1000);
     sendMicAudio(session, pcm(5));
     assert.deepStrictEqual(samples(sent.pop()), [5], 'speaker quiet: the mic goes on its own again');
+});
+
+test('OpenAI failures are described in plain words with what to do (U2)', () => {
+    assert.match(describeOpenAIError({ status: 401, message: 'Incorrect API key provided' }), /rejected the API key\. Check the OpenAI key/);
+    assert.match(describeOpenAIError({ message: 'Incorrect API key provided: sk-abc' }), /rejected the API key/);
+    assert.match(
+        describeOpenAIError({ status: 429, code: 'insufficient_quota', message: 'You exceeded your current quota' }),
+        /out of credit\. Add credit at platform\.openai\.com/
+    );
+    assert.match(describeOpenAIError({ status: 429, message: 'Rate limit reached for gpt-4.1' }), /rate limit reached\. Wait/);
+    assert.match(describeOpenAIError({ status: 503, message: 'Service unavailable' }), /having trouble \(error 503\)/);
+    assert.match(describeOpenAIError({ message: 'net::ERR_INTERNET_DISCONNECTED' }), /Could not reach OpenAI\. Check your internet connection/);
+    assert.match(describeOpenAIError({ message: 'getaddrinfo ENOTFOUND api.openai.com' }), /Could not reach OpenAI/);
+    assert.strictEqual(describeOpenAIError({ status: 400, message: 'Bad request' }), 'OpenAI error 400: Bad request');
+    assert.strictEqual(describeOpenAIError({ message: 'Something else' }), 'Something else');
 });

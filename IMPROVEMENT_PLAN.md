@@ -476,7 +476,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - [x] The résumé parser: text and Markdown files, unsupported types, and text cleanup ([resumeParser.test.js](src/utils/resumeParser.test.js)). PDF and DOCX need sample files.
     - [x] The main-window preload: channel allowlist, no leak of the real `ipcRenderer`, and no Node use in page code ([preload.test.js](src/preload.test.js), S1).
   - **Done when:** `npm test` runs them, and every B fix lands with a test.
-  - **Status:** `npm test` runs 35 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
+  - **Status:** `npm test` runs 37 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
 
 - [ ] **T3. Electron smoke test plus a latency regression check**: M
   - **Done when:** A Playwright test using `_electron.launch` checks this flow against mocked AI providers:
@@ -533,8 +533,14 @@ From the main screen, the first `+` press also waits for the live-audio connecti
       - Export saved the expected Markdown file;
       - Delete removed only that session, after the second click.
 
-- [ ] **U2. Errors users can act on**: S
+- [x] **U2. Errors users can act on**: S
   - **Done when:** Quota, invalid-key and network errors from either provider show a plain message and the fix. Reconnect progress is visible.
+  - **Status:** Done on `dev`.
+    - `describeOpenAIError` in [openai.js](src/utils/openai.js) and `describeClaudeError` in [claude.js](src/utils/claude.js) turn each failure into a plain message that says what to do. This covers an invalid key, no credit, a rate limit, a server error and no network.
+    - OpenAI uses it for answers, the debrief, realtime error events and the live-audio socket.
+    - Reconnect progress already showed as "Reconnecting... (n/3)". The final failure now says to check the connection and start a new session (screen answers still work), not to restart the app.
+    - Tests are in [openai.test.js](src/utils/openai.test.js) and [claude.test.js](src/utils/claude.test.js).
+    - Checked in the real app with a stubbed network: an invalid key, no credit and a dropped connection each showed the matching message.
 
 - [ ] **U3. Session cost meter**: M
   - **Done when:** The assistant view shows tokens and estimated cost for the current session, using the usage fields both APIs return.

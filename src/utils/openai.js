@@ -106,6 +106,28 @@ function redact(text) {
 }
 
 // getAllWindows() lists the coding overlay first while it is open, so pick the main window by its page.
+// U2: an OpenAI failure in plain words, with what to do about it.
+function describeOpenAIError({ status, code, message = '' } = {}) {
+    const text = `${code || ''} ${message}`;
+    if (status === 401 || /invalid_api_key|incorrect api key/i.test(text)) {
+        return 'OpenAI rejected the API key. Check the OpenAI key on the start screen.';
+    }
+    if (/insufficient_quota|exceeded your current quota|no credits remaining/i.test(text)) {
+        return 'Your OpenAI account is out of credit. Add credit at platform.openai.com, then try again.';
+    }
+    if (status === 429) return 'OpenAI rate limit reached. Wait a few seconds and try again.';
+    if (status >= 500) return `OpenAI is having trouble (error ${status}). Try again shortly.`;
+    if (!status && /fetch failed|net::ERR_|ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT/i.test(text)) {
+        return 'Could not reach OpenAI. Check your internet connection.';
+    }
+    return status ? `OpenAI error ${status}${message ? ': ' + message : ''}` : message;
+}
+
+async function openAIErrorFrom(response) {
+    const body = await response.json().catch(() => ({}));
+    return new Error(describeOpenAIError({ status: response.status, code: body.error?.code, message: body.error?.message }));
+}
+
 function sendToRenderer(channel, data) {
     const main = BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && w.webContents.getURL().endsWith('/index.html'));
     if (main) main.webContents.send(channel, data);
@@ -584,11 +606,7 @@ async function answerQuestion(questionText, imageBase64, imagePrompt, trace, ans
             }),
         });
 
-        if (!response.ok) {
-            const errorText = await response.text();
-            console.error('OpenAI answer error:', response.status, errorText);
-            throw new Error(`OpenAI error: ${response.status}`);
-        }
+        if (!response.ok) throw await openAIErrorFrom(response);
         latency.stamp(trace, 'firstByte');
 
         const { text, usage } = await readChatStream(response.body, showText);
@@ -636,7 +654,7 @@ async function answerQuestion(questionText, imageBase64, imagePrompt, trace, ans
             } catch (error) {
                 if (signal.aborted) return replaced(trace); // cut off by a newer question: no fallback, no error
                 console.error(`${attempt.name} answer error:`, error);
-                lastError = error.message;
+                lastError = attempt.name === 'OpenAI' ? describeOpenAIError({ message: error.message }) : error.message;
             }
         }
 
@@ -762,10 +780,7 @@ ${transcript}`;
         }),
     });
 
-    if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
-        throw new Error(`OpenAI error ${response.status}${body.error?.message ? ': ' + body.error.message : ''}`);
-    }
+    if (!response.ok) throw await openAIErrorFrom(response);
 
     const json = await response.json();
     console.log('Session debrief generated');
@@ -1029,7 +1044,9 @@ async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'int
 
         ws.on('error', err => {
             console.error('OpenAI realtime session error:', err.message);
-            sendToRenderer('update-status', 'Error: ' + err.message);
+            // ws reports a refused upgrade as "Unexpected server response: 401".
+            const status = Number(/Unexpected server response: (\d+)/.exec(err.message)?.[1]) || undefined;
+            sendToRenderer('update-status', 'Error: ' + describeOpenAIError({ status, message: err.message }));
             isInitializingSession = false;
             if (!isReconnect) sendToRenderer('session-initializing', false);
             if (!settled) {
@@ -1054,7 +1071,7 @@ async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'int
             }
             if (realtimeNonRetryable) {
                 console.log('Not reconnecting — non-retryable error:', realtimeNonRetryable);
-                sendToRenderer('update-status', 'Live listening unavailable (OpenAI): ' + realtimeNonRetryable);
+                sendToRenderer('update-status', 'Live listening stopped. ' + describeOpenAIError({ message: realtimeNonRetryable }));
                 sessionParams = null;
                 realtimeNonRetryable = null;
                 return;
@@ -1128,7 +1145,7 @@ function handleRealtimeMessage(message, session) {
         case 'error': {
             const errMsg = message.error?.message || 'Unknown error';
             console.error('OpenAI realtime error event:', errMsg);
-            sendToRenderer('update-status', 'Error: ' + errMsg);
+            sendToRenderer('update-status', 'Error: ' + describeOpenAIError({ code: message.error?.code, message: errMsg }));
             // Billing/quota errors will fail identically on every retry — don't burn reconnect
             // attempts on them, just say so plainly.
             if (/no credits remaining|insufficient_quota|exceeded your current quota|invalid_api_key|incorrect api key/i.test(errMsg)) {
@@ -1209,7 +1226,7 @@ async function attemptReconnect() {
     }
 
     sendToRenderer('reconnect-failed', {
-        message: 'Tried 3 times to reconnect. Must be upstream/network issues. Try restarting the app.',
+        message: `Live listening stopped: could not reconnect after ${MAX_RECONNECT_ATTEMPTS} tries. Check your internet connection, then end this session and start a new one. Screen answers still work.`,
     });
     sessionParams = null;
     return false;
@@ -1552,4 +1569,5 @@ module.exports = {
     OpenAIRealtimeSession,
     sendSpeakerAudio,
     sendMicAudio,
+    describeOpenAIError,
 };
