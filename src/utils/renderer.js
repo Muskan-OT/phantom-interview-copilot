@@ -1,5 +1,5 @@
 // renderer.js
-const { ipcRenderer } = require('electron');
+const { ipcRenderer } = window.electron; // the preload bridge (src/preload.js); the page has no Node
 
 let mediaStream = null;
 let screenshotInterval = null;
@@ -16,8 +16,8 @@ let offscreenCanvas = null;
 let offscreenContext = null;
 let currentImageQuality = 'medium'; // Store current image quality for manual screenshots
 
-const isLinux = process.platform === 'linux';
-const isMacOS = process.platform === 'darwin';
+const isLinux = window.electron.platform === 'linux';
+const isMacOS = window.electron.platform === 'darwin';
 
 // ============ STORAGE API ============
 // Wrapper for IPC-based storage access

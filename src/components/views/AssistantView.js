@@ -640,18 +640,16 @@ export class AssistantView extends LitElement {
     connectedCallback() {
         super.connectedCallback();
 
-        if (window.require) {
-            const { ipcRenderer } = window.require('electron');
+        if (window.electron) {
+            const { ipcRenderer } = window.electron;
 
-            this.handlePreviousResponse = () => this.navigateToPreviousResponse();
-            this.handleNextResponse = () => this.navigateToNextResponse();
-            this.handleScrollUp = () => this.scrollResponseUp();
-            this.handleScrollDown = () => this.scrollResponseDown();
-
-            ipcRenderer.on('navigate-previous-response', this.handlePreviousResponse);
-            ipcRenderer.on('navigate-next-response', this.handleNextResponse);
-            ipcRenderer.on('scroll-response-up', this.handleScrollUp);
-            ipcRenderer.on('scroll-response-down', this.handleScrollDown);
+            // The bridge's on() returns the function that removes the listener.
+            this._ipcUnsubscribers = [
+                ipcRenderer.on('navigate-previous-response', () => this.navigateToPreviousResponse()),
+                ipcRenderer.on('navigate-next-response', () => this.navigateToNextResponse()),
+                ipcRenderer.on('scroll-response-up', () => this.scrollResponseUp()),
+                ipcRenderer.on('scroll-response-down', () => this.scrollResponseDown()),
+            ];
         }
 
         // Feature 5: Ctrl+Shift+L cycles answer length
@@ -668,13 +666,8 @@ export class AssistantView extends LitElement {
         super.disconnectedCallback();
         this._stopWaveformAnimation();
 
-        if (window.require) {
-            const { ipcRenderer } = window.require('electron');
-            if (this.handlePreviousResponse) ipcRenderer.removeListener('navigate-previous-response', this.handlePreviousResponse);
-            if (this.handleNextResponse) ipcRenderer.removeListener('navigate-next-response', this.handleNextResponse);
-            if (this.handleScrollUp) ipcRenderer.removeListener('scroll-response-up', this.handleScrollUp);
-            if (this.handleScrollDown) ipcRenderer.removeListener('scroll-response-down', this.handleScrollDown);
-        }
+        (this._ipcUnsubscribers || []).forEach(unsubscribe => unsubscribe());
+        this._ipcUnsubscribers = null;
 
         if (this._handleKeydown) {
             document.removeEventListener('keydown', this._handleKeydown);
@@ -683,8 +676,8 @@ export class AssistantView extends LitElement {
 
     async _setAnswerLength(mode) {
         this._answerLength = mode;
-        if (window.require) {
-            const { ipcRenderer } = window.require('electron');
+        if (window.electron) {
+            const { ipcRenderer } = window.electron;
             await ipcRenderer.invoke('set-answer-length', mode);
         }
     }
@@ -697,8 +690,8 @@ export class AssistantView extends LitElement {
     }
 
     async _toggleCodingOverlay() {
-        if (window.require) {
-            const { ipcRenderer } = window.require('electron');
+        if (window.electron) {
+            const { ipcRenderer } = window.electron;
             if (this._overlayOpen) {
                 await ipcRenderer.invoke('close-coding-overlay');
                 this._overlayOpen = false;
@@ -924,8 +917,8 @@ export class AssistantView extends LitElement {
             // L1: a new answer is showing; report once the browser has painted it.
             const isNewAnswerShown =
                 this._renderedCount !== undefined && this.responses.length > this._renderedCount && this.currentResponseIndex === this.responses.length - 1;
-            if (isNewAnswerShown && window.require) {
-                const { ipcRenderer } = window.require('electron');
+            if (isNewAnswerShown && window.electron) {
+                const { ipcRenderer } = window.electron;
                 requestAnimationFrame(() => setTimeout(() => ipcRenderer.send('latency-mark', 'firstRender', Date.now())));
             }
             this._renderedCount = this.responses.length;

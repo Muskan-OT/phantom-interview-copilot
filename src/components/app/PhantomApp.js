@@ -530,8 +530,8 @@ export class PhantomApp extends LitElement {
     connectedCallback() {
         super.connectedCallback();
 
-        if (window.require) {
-            const { ipcRenderer } = window.require('electron');
+        if (window.electron) {
+            const { ipcRenderer } = window.electron;
             ipcRenderer.on('new-response', (_, response) => this.addNewResponse(response));
             ipcRenderer.on('update-response', (_, response) => this.updateCurrentResponse(response));
             ipcRenderer.on('update-status', (_, status) => this.setStatus(status));
@@ -554,8 +554,8 @@ export class PhantomApp extends LitElement {
     disconnectedCallback() {
         super.disconnectedCallback();
         this._stopTimer();
-        if (window.require) {
-            const { ipcRenderer } = window.require('electron');
+        if (window.electron) {
+            const { ipcRenderer } = window.electron;
             ipcRenderer.removeAllListeners('new-response');
             ipcRenderer.removeAllListeners('update-response');
             ipcRenderer.removeAllListeners('update-status');
@@ -631,8 +631,8 @@ export class PhantomApp extends LitElement {
     async handleClose() {
         if (this.currentView === 'assistant') {
             phantom.stopCapture();
-            if (window.require) {
-                const { ipcRenderer } = window.require('electron');
+            if (window.electron) {
+                const { ipcRenderer } = window.electron;
                 await ipcRenderer.invoke('close-session');
 
                 // Feature 6: Trigger async debrief generation then show it.
@@ -660,23 +660,23 @@ export class PhantomApp extends LitElement {
                 this.currentView = 'main';
             }
         } else {
-            if (window.require) {
-                const { ipcRenderer } = window.require('electron');
+            if (window.electron) {
+                const { ipcRenderer } = window.electron;
                 await ipcRenderer.invoke('quit-application');
             }
         }
     }
 
     async _handleMinimize() {
-        if (window.require) {
-            const { ipcRenderer } = window.require('electron');
+        if (window.electron) {
+            const { ipcRenderer } = window.electron;
             await ipcRenderer.invoke('window-minimize');
         }
     }
 
     async handleHideToggle() {
-        if (window.require) {
-            const { ipcRenderer } = window.require('electron');
+        if (window.electron) {
+            const { ipcRenderer } = window.electron;
             await ipcRenderer.invoke('toggle-window-visibility');
         }
     }
@@ -732,7 +732,7 @@ export class PhantomApp extends LitElement {
             } else {
                 // Claude-only: screen analysis works, live listening needs an OpenAI key.
                 // B2: initializeGemini is what passes the profile and CV for OpenAI sessions, so pass them here too.
-                const { ipcRenderer } = window.require('electron');
+                const { ipcRenderer } = window.electron;
                 await ipcRenderer.invoke('start-new-session', this.selectedProfile, prefs.customPrompt || '');
                 this.setStatus('Screen analysis only (Claude)');
             }
@@ -776,8 +776,8 @@ export class PhantomApp extends LitElement {
     }
 
     async handleExternalLinkClick(url) {
-        if (window.require) {
-            const { ipcRenderer } = window.require('electron');
+        if (window.electron) {
+            const { ipcRenderer } = window.electron;
             await ipcRenderer.invoke('open-external', url);
         }
     }
@@ -805,8 +805,8 @@ export class PhantomApp extends LitElement {
     updated(changedProperties) {
         super.updated(changedProperties);
 
-        if (changedProperties.has('currentView') && window.require) {
-            const { ipcRenderer } = window.require('electron');
+        if (changedProperties.has('currentView') && window.electron) {
+            const { ipcRenderer } = window.electron;
             ipcRenderer.send('view-changed', this.currentView);
         }
     }

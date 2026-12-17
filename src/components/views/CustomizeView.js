@@ -328,8 +328,8 @@ export class CustomizeView extends LitElement {
 
     async saveKeybinds() {
         await phantom.storage.setKeybinds(this.keybinds);
-        if (window.require) {
-            const { ipcRenderer } = window.require('electron');
+        if (window.electron) {
+            const { ipcRenderer } = window.electron;
             ipcRenderer.send('update-keybinds', this.keybinds);
         }
     }
@@ -375,9 +375,9 @@ export class CustomizeView extends LitElement {
     async handleGoogleSearchChange(e) {
         this.googleSearchEnabled = e.target.checked;
         await phantom.storage.updatePreference('googleSearchEnabled', this.googleSearchEnabled);
-        if (window.require) {
+        if (window.electron) {
             try {
-                const { ipcRenderer } = window.require('electron');
+                const { ipcRenderer } = window.electron;
                 await ipcRenderer.invoke('update-google-search-setting', this.googleSearchEnabled);
             } catch (error) {
                 console.error('Failed to notify main process:', error);
@@ -512,8 +512,8 @@ export class CustomizeView extends LitElement {
     async resetKeybinds() {
         this.keybinds = this.getDefaultKeybinds();
         await phantom.storage.setKeybinds(null);
-        if (window.require) {
-            const { ipcRenderer } = window.require('electron');
+        if (window.electron) {
+            const { ipcRenderer } = window.electron;
             ipcRenderer.send('update-keybinds', this.keybinds);
         }
         this.requestUpdate();
@@ -546,8 +546,8 @@ export class CustomizeView extends LitElement {
             // Restore keybinds
             this.keybinds = this.getDefaultKeybinds();
             await phantom.storage.setKeybinds(null);
-            if (window.require) {
-                const { ipcRenderer } = window.require('electron');
+            if (window.electron) {
+                const { ipcRenderer } = window.electron;
                 ipcRenderer.send('update-keybinds', this.keybinds);
             }
 
@@ -599,8 +599,8 @@ export class CustomizeView extends LitElement {
                 this.clearStatusMessage = 'Closing application...';
                 this.requestUpdate();
                 setTimeout(async () => {
-                    if (window.require) {
-                        const { ipcRenderer } = window.require('electron');
+                    if (window.electron) {
+                        const { ipcRenderer } = window.electron;
                         await ipcRenderer.invoke('quit-application');
                     }
                 }, 1000);

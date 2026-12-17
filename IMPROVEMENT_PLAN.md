@@ -222,16 +222,27 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 
 - [ ] **S1. Close the renderer-to-Node gap**: L · do together with L5
   - **Why:** The main window runs with `nodeIntegration: true` and `contextIsolation: false` ([window.js:64](src/utils/window.js#L64)). AI output goes into `innerHTML` after `marked` with `sanitize: false` ([AssistantView.js:603](src/components/views/AssistantView.js#L603), [:958](src/components/views/AssistantView.js#L958); [DebriefView.js:186](src/components/views/DebriefView.js#L186)). Text on screen or spoken in the call can steer the model into returning HTML with an event handler. That handler runs with full Node access, so it can run any command on the user's machine.
-  - **Status:** The sanitising part is done on `dev`. The window isolation, which is the larger part, is still open.
+  - **Status:** Done on `dev` for the main window. One item is left: a CSP for the coding overlay.
   - **Done when:**
-    - [ ] `contextIsolation: true`, `nodeIntegration: false` and `sandbox: true` are set.
-    - [ ] The renderer reaches the main process only through a `contextBridge` preload. The coding overlay already works this way ([codingOverlayPreload.js](src/utils/codingOverlayPreload.js)).
+    - [x] `contextIsolation: true`, `nodeIntegration: false` and `sandbox: true` are set ([window.js](src/utils/window.js)).
+    - [x] The renderer reaches the main process only through a `contextBridge` preload, [preload.js](src/preload.js).
+      - The page gets `window.electron.ipcRenderer` with `invoke`, `send`, `on` and `removeAllListeners`, each limited to a fixed list of channels, plus `window.electron.platform`.
+      - Nothing the bridge returns is the real `ipcRenderer`. Listeners get `null` in place of the IPC event, and `on()` returns an unsubscribe function, because `removeListener(channel, fn)` cannot match a function after it crosses the bridge.
+      - [preload.test.js](src/preload.test.js) follows the scripts `index.html` loads and their imports. It fails if a channel they use is missing from the list, or if any of them uses `require` or `process`.
+      - The real app was started with its config in a temp folder:
+        - The page has no `require`, `process` or `module`.
+        - Storage works through the bridge, and an unknown channel is refused.
+        - Every view opens without errors.
+        - After opening the assistant view twice, one shortcut press reaches one listener.
+        - An answer containing `<img onerror>` renders without it.
+      - Not tested: a live session with real keys, audio and screen capture.
     - [x] All markdown passes through DOMPurify.
       - Answers and the debrief both render through [safeMarkdown.js](src/utils/safeMarkdown.js). DOMPurify 3.5.1 is vendored as [purify-3.5.1.min.js](src/assets/purify-3.5.1.min.js), licence MPL-2.0 or Apache-2.0, to list under S6.
       - In a test page, `<img onerror>`, `<script>` and `javascript:` links were all removed, and code blocks kept their `language-*` class.
       - The coding overlay has its own small renderer. It escaped only fenced code before; it now escapes everything first ([coding-overlay.html](src/coding-overlay.html), `renderSolutionText`).
-    - [ ] A CSP blocks inline script. The coding overlay also loads Monaco from a CDN, and the CSP must allow that or Monaco must be bundled.
-  - **Effort note:** About 20 `window.require('electron')` calls in components, plus [renderer.js](src/utils/renderer.js), move to the preload API.
+    - [ ] A CSP blocks inline script.
+      - [x] Main window: `script-src 'self'; object-src 'none'; base-uri 'none'` ([index.html](src/index.html)). An inline script injected into the page was refused.
+      - [ ] Coding overlay: it has no CSP, its own code is inline, and it loads Monaco from a CDN. Move the inline code to a file, then either allow the CDN in the CSP or bundle Monaco.
 
 - [ ] **S2. Validate every IPC input in the main process**: M
   - **Why:** Session ids go straight into file paths ([storage.js:398](src/storage.js#L398)). An id such as `../../x` can read, write or delete `.json` files anywhere the user can. `open-external` passes any URL to `shell.openExternal` ([index.js:297](src/index.js#L297)). `set-config` and `set-preferences` store any object they receive.
@@ -381,8 +392,9 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - [x] The OpenAI streaming parser. It is now its own function, `readChatStream`; the test covers lines and UTF-8 characters split across chunks, and fails if the decoder stops streaming.
     - [ ] Version comparison. It sits inside the Lit component in `PhantomApp.js` and needs moving out first.
     - [x] The résumé parser: text and Markdown files, unsupported types, and text cleanup ([resumeParser.test.js](src/utils/resumeParser.test.js)). PDF and DOCX need sample files.
+    - [x] The main-window preload: channel allowlist, no leak of the real `ipcRenderer`, and no Node use in page code ([preload.test.js](src/preload.test.js), S1).
   - **Done when:** `npm test` runs them, and every B fix lands with a test.
-  - **Status:** `npm test` runs 12 tests. The B10 window fix was checked in a throwaway Electron script, not a permanent test: tests that need Electron belong to T3.
+  - **Status:** `npm test` runs 18 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
 
 - [ ] **T3. Electron smoke test plus a latency regression check**: M
   - **Done when:** A Playwright test using `_electron.launch` checks this flow against mocked AI providers:
