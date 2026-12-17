@@ -530,11 +530,12 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 - [ ] **U3. Session cost meter**: M
   - **Done when:** The assistant view shows tokens and estimated cost for the current session, using the usage fields both APIs return.
 
-- [ ] **U4. Formatted debrief and History**: S · needs S1
+- [x] **U4. Formatted debrief and History**: S · needs S1
   - **Why:** History is plain text for now on purpose (see S1).
   - **Done when:**
     - [x] The debrief renders markdown through the same sanitiser as answers. It already rendered markdown; S1 put it through DOMPurify.
-    - [ ] History does the same.
+    - [x] History does the same.
+  - **Status:** In History ([HistoryView.js](src/components/views/HistoryView.js)), answers, screen answers and the debrief go through `renderSafeMarkdown`, the same as live answers. The interviewer's words stay plain text. Checked in the real app with a saved session: bold text, lists, code blocks and headings render; an `onerror` image handler, a `<script>` and a `javascript:` link were stripped and none of them ran.
 
 - [ ] **U5. Accessibility pass**: M
   - **Done when:** The Lit views have a sensible keyboard focus order, every icon-only button has an accessible name, and all 9 themes meet WCAG AA contrast.

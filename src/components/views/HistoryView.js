@@ -1,5 +1,6 @@
 import { html, css, LitElement } from '../../assets/lit-core-2.7.4.min.js';
 import { unifiedPageStyles } from './sharedPageStyles.js';
+import { renderSafeMarkdown } from '../../utils/safeMarkdown.js';
 
 export class HistoryView extends LitElement {
     static styles = [
@@ -184,6 +185,50 @@ export class HistoryView extends LitElement {
 
             .message-body {
                 white-space: pre-wrap;
+            }
+
+            /* U4: answers, screen answers and the debrief are markdown, sanitised like live answers */
+            .message-body.markdown {
+                white-space: normal;
+            }
+
+            .message-body.markdown > :first-child {
+                margin-top: 0;
+            }
+
+            .message-body.markdown > :last-child {
+                margin-bottom: 0;
+            }
+
+            .message-body.markdown p,
+            .message-body.markdown ul,
+            .message-body.markdown ol,
+            .message-body.markdown pre {
+                margin: 0.5em 0;
+            }
+
+            .message-body.markdown ul,
+            .message-body.markdown ol {
+                padding-left: 1.4em;
+            }
+
+            .message-body.markdown h1,
+            .message-body.markdown h2,
+            .message-body.markdown h3,
+            .message-body.markdown h4 {
+                margin: 0.8em 0 0.3em 0;
+                font-size: var(--font-size-base);
+            }
+
+            .message-body.markdown pre {
+                overflow-x: auto;
+                padding: 8px;
+                border-radius: 6px;
+                background: rgba(0, 0, 0, 0.25);
+            }
+
+            .message-body.markdown code {
+                font-family: ui-monospace, Consolas, monospace;
             }
 
             .message-meta {
@@ -389,7 +434,9 @@ export class HistoryView extends LitElement {
             return messages.map(msg => html`
                 <div class="message-row ${msg.type}">
                     <div class="message">
-                        <div class="message-body">${msg.content}</div>
+                        ${msg.type === 'ai'
+                            ? html`<div class="message-body markdown" .innerHTML=${renderSafeMarkdown(msg.content)}></div>`
+                            : html`<div class="message-body">${msg.content}</div>`}
                         <div class="message-meta">${this.formatTime(msg.timestamp)}</div>
                     </div>
                 </div>
@@ -402,7 +449,7 @@ export class HistoryView extends LitElement {
             return screen.map(entry => html`
                 <div class="message-row screen">
                     <div class="message">
-                        <div class="message-body">${entry.response || ''}</div>
+                        <div class="message-body markdown" .innerHTML=${renderSafeMarkdown(entry.response || '')}></div>
                         <div class="message-meta">${this.formatTime(entry.timestamp)}</div>
                     </div>
                 </div>
@@ -412,10 +459,9 @@ export class HistoryView extends LitElement {
         if (this.activeTab === 'debrief') {
             const debrief = this.selectedSession.debrief;
             if (!debrief) return html`<div class="empty">No debrief saved for this session.</div>`;
-            // Plain text on purpose: rendering model output as HTML is unsafe with nodeIntegration on
             return html`
                 <div class="message-row screen">
-                    <div class="message"><div class="message-body">${debrief}</div></div>
+                    <div class="message"><div class="message-body markdown" .innerHTML=${renderSafeMarkdown(debrief)}></div></div>
                 </div>
             `;
         }
