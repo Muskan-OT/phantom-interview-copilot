@@ -249,12 +249,20 @@ From the main screen, the first `+` press also waits for the live-audio connecti
         - This also fixes a bug. The old CSP blocked Monaco's stylesheet, so the code editor never loaded, and the overlay showed only the question and the solution text.
         - Checked in an Electron script: the editor loads styled, gets the solution code in Python mode, the toggle button works, an answer containing `<img onerror>` shows as text, an injected inline script is refused, and the console shows no other errors.
 
-- [ ] **S2. Validate every IPC input in the main process**: M
+- [x] **S2. Validate every IPC input in the main process**: M
   - **Why:** Session ids go straight into file paths ([storage.js:398](src/storage.js#L398)). An id such as `../../x` can read, write or delete `.json` files anywhere the user can. `open-external` passes any URL to `shell.openExternal` ([index.js:297](src/index.js#L297)). `set-config` and `set-preferences` store any object they receive.
+  - **Status:** Done on `dev`. Tested in [storage.test.js](src/storage.test.js) and [externalLinks.test.js](src/utils/externalLinks.test.js); both tests fail if their check is removed. Also checked in the real app with a temp config.
   - **Done when:**
-    - Session ids must match `/^\d{13}$/`.
-    - `open-external` accepts only `https:` URLs on an allowlist.
-    - Config and preference writes accept only known keys and types.
+    - [x] Session ids must match `/^\d{13}$/`.
+      - `getSessionPath` in [storage.js](src/storage.js) builds every session path, so it is the one place that checks.
+      - The History list shows only files with such names, so every listed session can be opened and deleted. All existing local sessions already match.
+    - [x] `open-external` accepts only `https:` URLs on an allowlist: OpenAI and Anthropic key pages, GitHub, Google Forms and Ollama ([externalLinks.js](src/utils/externalLinks.js)). Look-alike hosts and `user@host` tricks are refused.
+    - [x] Config and preference writes accept only known keys, each with the type of its default.
+      - `configVersion` is not writable. Changing it would make the next start wipe the config folder.
+      - A refused batch writes nothing.
+      - `theme` and `screenProvider` were written but missing from the defaults; they are now listed, with the defaults their readers already used.
+      - `fontSize` defaulted to `'medium'`, but the setting is a pixel number, so a fresh install showed "mediumpx". The default is now 20, as the UI assumed.
+  - **Not covered:** Credentials and keybind writes still store what they receive. S3 rewrites credential storage; keybinds go to `globalShortcut`, which refuses invalid accelerators.
 
 - [ ] **S3. Encrypt stored API keys**: S
   - **Why:** Keys are plain JSON in `%APPDATA%\phantom-config\credentials.json` ([storage.js:65](src/storage.js#L65)).
@@ -399,14 +407,14 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 - [ ] **T2. Unit tests with `node:test` (no new dependencies)**: M
   - **Cover first:**
     - [x] The storage merge in `saveSession` ([storage.test.js](src/storage.test.js)).
-    - [ ] Session-id validation. Lands with S2.
+    - [x] Session-id validation and settings writes (S2, [storage.test.js](src/storage.test.js)); the link allowlist ([externalLinks.test.js](src/utils/externalLinks.test.js)).
     - [x] `isAddressedToCandidate` and `isMeaningfulTranscript` ([openai.test.js](src/utils/openai.test.js)).
     - [x] The OpenAI streaming parser. It is now its own function, `readChatStream`; the test covers lines and UTF-8 characters split across chunks, and fails if the decoder stops streaming.
     - [ ] Version comparison. It sits inside the Lit component in `PhantomApp.js` and needs moving out first.
     - [x] The résumé parser: text and Markdown files, unsupported types, and text cleanup ([resumeParser.test.js](src/utils/resumeParser.test.js)). PDF and DOCX need sample files.
     - [x] The main-window preload: channel allowlist, no leak of the real `ipcRenderer`, and no Node use in page code ([preload.test.js](src/preload.test.js), S1).
   - **Done when:** `npm test` runs them, and every B fix lands with a test.
-  - **Status:** `npm test` runs 18 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
+  - **Status:** `npm test` runs 22 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
 
 - [ ] **T3. Electron smoke test plus a latency regression check**: M
   - **Done when:** A Playwright test using `_electron.launch` checks this flow against mocked AI providers:

@@ -25,7 +25,7 @@ const DEFAULT_PREFERENCES = {
     selectedImageQuality: 'medium',
     advancedMode: false,
     audioMode: 'speaker_only',
-    fontSize: 'medium',
+    fontSize: 20,
     backgroundTransparency: 0.55,
     googleSearchEnabled: false,
     ollamaHost: 'http://127.0.0.1:11434',
@@ -33,6 +33,8 @@ const DEFAULT_PREFERENCES = {
     whisperModel: 'Xenova/whisper-small',
     contextIntake: {},
     answerLength: 'full',
+    screenProvider: 'openai',
+    theme: 'dark',
 };
 
 const DEFAULT_KEYBINDS = null; // null means use system defaults
@@ -171,13 +173,30 @@ function getConfig() {
     return readJsonFile(getConfigPath(), DEFAULT_CONFIG);
 }
 
+// S2: the page may write only known settings, each with the type of its default. configVersion is
+// not writable: changing it makes the next start wipe the config folder.
+function checkSetting(defaults, key, value) {
+    const expected = defaults[key];
+    const known = Object.hasOwn(defaults, key) && key !== 'configVersion';
+    const isObject = v => Object.prototype.toString.call(v) === '[object Object]';
+    const typeOk = isObject(expected) ? isObject(value) : typeof value === typeof expected;
+    if (!known || !typeOk) throw new Error(`Invalid setting: ${String(key)}`);
+}
+
+function checkSettings(defaults, values) {
+    if (Object.prototype.toString.call(values) !== '[object Object]') throw new Error('Settings must be an object');
+    for (const [key, value] of Object.entries(values)) checkSetting(defaults, key, value);
+}
+
 function setConfig(config) {
+    checkSettings(DEFAULT_CONFIG, config);
     const current = getConfig();
     const updated = { ...current, ...config, configVersion: CONFIG_VERSION };
     return writeJsonFile(getConfigPath(), updated);
 }
 
 function updateConfig(key, value) {
+    checkSetting(DEFAULT_CONFIG, key, value);
     const config = getConfig();
     config[key] = value;
     return writeJsonFile(getConfigPath(), config);
@@ -227,12 +246,14 @@ function getPreferences() {
 }
 
 function setPreferences(preferences) {
+    checkSettings(DEFAULT_PREFERENCES, preferences);
     const current = getPreferences();
     const updated = { ...current, ...preferences };
     return writeJsonFile(getPreferencesPath(), updated);
 }
 
 function updatePreference(key, value) {
+    checkSetting(DEFAULT_PREFERENCES, key, value);
     const preferences = getPreferences();
     preferences[key] = value;
     return writeJsonFile(getPreferencesPath(), preferences);
@@ -395,7 +416,9 @@ function getModelForToday() {
 
 // ============ HISTORY ============
 
+// S2: ids come from Date.now() in main. Anything else (such as "../../x") must never reach a file path.
 function getSessionPath(sessionId) {
+    if (typeof sessionId !== 'string' || !/^\d{13}$/.test(sessionId)) throw new Error('Invalid session id');
     return path.join(getHistoryDir(), `${sessionId}.json`);
 }
 
@@ -434,7 +457,7 @@ function getAllSessions() {
         }
 
         const files = fs.readdirSync(historyDir)
-            .filter(f => f.endsWith('.json'))
+            .filter(f => /^\d{13}\.json$/.test(f)) // only ids getSessionPath accepts, so each listed session can be opened
             .sort((a, b) => {
                 // Sort by timestamp descending (newest first)
                 const tsA = parseInt(a.replace('.json', ''));

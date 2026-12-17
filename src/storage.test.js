@@ -11,7 +11,8 @@ process.env.HOME = home;
 process.env.USERPROFILE = home;
 test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 
-const { saveSession, getSession } = require('./storage');
+const storage = require('./storage');
+const { saveSession, getSession } = storage;
 
 test('storage writes under the temp home, not the real one', () => {
     saveSession('1700000000000', { profile: 'interview' });
@@ -31,4 +32,39 @@ test('saveSession keeps the debrief and session metadata through later partial s
     assert.strictEqual(saved.customPrompt, 'ctx');
     assert.strictEqual(saved.createdAt, 1700000000001);
     assert.strictEqual(saved.conversationHistory.length, 2);
+});
+
+test('session ids other than 13 digits never reach a file path (S2)', () => {
+    const outside = path.join(home, 'outside.json');
+    for (const bad of ['../../outside', '..\\..\\outside', '1700000000000/../../outside', '170000000000', '', 1700000000000, null]) {
+        assert.throws(() => saveSession(bad, { profile: 'x' }), /Invalid session id/, String(bad));
+        assert.throws(() => getSession(bad), /Invalid session id/, String(bad));
+        assert.throws(() => storage.deleteSession(bad), /Invalid session id/, String(bad));
+    }
+    assert.ok(!fs.existsSync(outside));
+    fs.writeFileSync(path.join(path.dirname(storage.getConfigDir()), 'not-a-session.json'), '{}');
+    fs.writeFileSync(path.join(storage.getConfigDir(), 'history', 'stray.json'), '{}');
+    assert.ok(
+        storage.getAllSessions().every(s => /^\d{13}$/.test(s.sessionId)),
+        'listing only shows sessions that can be opened'
+    );
+});
+
+test('settings writes accept only known keys with the type of their default (S2)', () => {
+    storage.updatePreference('answerLength', 'quick');
+    storage.updatePreference('fontSize', 18);
+    storage.updatePreference('contextIntake', { role: 'engineer' });
+    storage.updateConfig('onboarded', true);
+    assert.strictEqual(storage.getPreferences().answerLength, 'quick');
+    assert.strictEqual(storage.getPreferences().fontSize, 18);
+
+    assert.throws(() => storage.updatePreference('apiKey', 'x'), /Invalid setting/);
+    assert.throws(() => storage.updatePreference('fontSize', '18px'), /Invalid setting/);
+    assert.throws(() => storage.updatePreference('contextIntake', ['a']), /Invalid setting/);
+    assert.throws(() => storage.updatePreference('__proto__', {}), /Invalid setting/);
+    assert.throws(() => storage.updateConfig('configVersion', 2), /Invalid setting/, 'a new version would wipe the config folder on next start');
+    assert.throws(() => storage.setPreferences({ answerLength: 'full', evil: true }), /Invalid setting/);
+    assert.throws(() => storage.setConfig('onboarded'), /must be an object/);
+    assert.strictEqual(storage.getPreferences().answerLength, 'quick', 'a rejected batch writes nothing');
+    assert.strictEqual(storage.getConfig().configVersion, 1);
 });

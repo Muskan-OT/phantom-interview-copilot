@@ -7,6 +7,7 @@ const { createWindow, updateGlobalShortcuts } = require('./utils/window');
 const { setupGeminiIpcHandlers, stopMacOSAudioCapture, sendToRenderer } = require('./utils/openai');
 const { closeCodingOverlay } = require('./utils/codingOverlay');
 const storage = require('./storage');
+const { isAllowedExternalUrl } = require('./utils/externalLinks');
 
 const geminiSessionRef = { current: null };
 let mainWindow = null;
@@ -295,6 +296,10 @@ function setupGeneralIpcHandlers() {
     });
 
     ipcMain.handle('open-external', async (event, url) => {
+        if (!isAllowedExternalUrl(url)) {
+            console.warn('open-external refused a URL that is not on the allowlist');
+            return { success: false, error: 'URL not allowed' };
+        }
         try {
             await shell.openExternal(url);
             return { success: true };
