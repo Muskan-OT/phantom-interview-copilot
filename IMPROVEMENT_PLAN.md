@@ -1,0 +1,420 @@
+# Phantom — Improvement Plan
+
+Snapshot: v0.7.0, commit `adfa5e9`, reviewed 2026-12-17. This plan comes from reading the full source and running the app on Windows 11 with an OpenAI key. Nothing was run on macOS or Linux, and no latency has been measured yet. Measuring is item L1.
+
+**Priorities**
+1. **Latency and optimisation come first.** That is the product direction for this plan.
+2. **Security items S1–S2 are still release blockers.** S1 rewrites the same rendering code as L5, so do them together.
+
+**Item IDs**: **L** latency, **S** security and legal, **B** bugs, **C** cleanup, **T** tests, **R** release, **U** UX.
+
+**Effort**: **S** is half a day or less, **M** is 1–3 days, **L** is 1–2 weeks.
+
+Each item says why it matters, with file references, and what "done" means.
+
+---
+
+## 0. Already done in the working tree (not committed)
+
+- [x] The debrief screen stops loading when no debrief is produced ([PhantomApp.js:648](src/components/app/PhantomApp.js#L648)).
+- [x] The debrief is saved with the session ([storage.js:419](src/storage.js#L419)).
+- [x] History has a Debrief tab ([HistoryView.js:412](src/components/views/HistoryView.js#L412)).
+- [x] The `saveSession` self-check is now the first unit test ([storage.test.js](src/storage.test.js)). It fails on the old code.
+- [ ] Commit these three changes.
+
+---
+
+## 1. Latency and optimisation (top priority)
+
+### Where the time goes today
+
+**Voice path**, counted from the moment the interviewer stops talking:
+
+| Step | Cost | Where |
+|---|---|---|
+| Server turn detection waits for silence | 800 ms, fixed | [openai.js:810](src/utils/openai.js#L810) |
+| Transcribe the turn (`gpt-4o-mini-transcribe`) | not measured | realtime session |
+| App waits for more fragments (debounce) | 1,100 ms, fixed | [openai.js:39](src/utils/openai.js#L39) |
+| Open the HTTPS request (often a fresh TLS handshake, see L4) | ~100–300 ms, estimated | [openai.js:418](src/utils/openai.js#L418) |
+| Model time to first token, on a ~5k-token prompt | not measured | `gpt-4.1-mini` |
+| Re-render the whole answer on every token | grows with answer length | [AssistantView.js:953](src/components/views/AssistantView.js#L953) |
+
+About **1.9 s of fixed waiting** happens before the request is even sent.
+
+**Screen path:**
+1. The `+` key is pressed.
+2. A video frame is drawn to a canvas, encoded as JPEG, converted to base64, and sent over IPC.
+3. The request goes out with a `detail: 'high'` image.
+4. Claude Opus 5 thinks before answering, and the thinking is hidden, so the user sees nothing during it.
+
+From the main screen, the first `+` press also waits for the live-audio connection to open before the screenshot is taken (L9).
+
+### Proposed targets (confirm after the L1 baseline)
+
+- **Voice:** first answer word on screen within **1.5 s p50 / 2.5 s p90** after the interviewer stops talking.
+- **Screen:** first answer word within **2.5 s p50** after the key press.
+- **Rendering:** no frame longer than **50 ms** while an answer streams.
+- **Long sessions:** memory and CPU stay flat over 60 minutes.
+
+### Items
+
+- [ ] **L1. Measure before changing anything**: S, do first
+  - **Why:** Nothing on the path above has timing data today, so every other L item would be guesswork.
+  - **Done when:**
+    - Each voice answer logs one line with timestamps for: speech stopped, transcript ready, debounce fired, request sent, first byte, first token rendered, last token.
+    - Each screen answer logs one line with timestamps for: key press, frame captured, image encoded, request sent, first token, rendered.
+    - A dev-only readout shows rolling p50 and p90.
+    - Baseline numbers for 20 voice and 20 screen questions are recorded in this file.
+  - **Status:** the timing code is in ([latency.js](src/utils/latency.js)). `npm start` prints the timing lines and the p50/p90 summary in the terminal, along with input and cached token counts. The baseline still needs a real session.
+  - **Check on the first run:** if the gap between `speechStopped` and `vadEvent` is only about 100–200 ms, OpenAI's `audio_end_ms` already includes the 800 ms silence, and `speechStopped` needs moving 800 ms earlier.
+
+- [ ] **L2. Cut the fixed waits**: S
+  - **Why:** 800 ms of silence detection plus the 1,100 ms debounce add up to 1.9 s per question. The debounce exists because questions arrive in fragments.
+  - **What to try:**
+    - Lower the debounce to about 300 ms.
+    - Try the realtime API's semantic turn detection, which ends a turn when the sentence sounds finished and so produces fewer fragments.
+  - **Done when:** L1 shows less dead time between the end of speech and the request, with no rise in split questions. Count split questions in the L1 logs.
+
+- [ ] **L3. Start answering speculatively**: M · needs B3
+  - **Why:** Most questions are a single fragment, yet all of them pay the debounce.
+  - **What to do:** Send the request as soon as a transcript completes. If another fragment arrives within the merge window, abort the request with an `AbortController` and restart with the merged question.
+  - **Done when:** Single-fragment questions have no debounce delay, and aborted requests are counted in the L1 logs.
+
+- [ ] **L4. Keep connections warm**: S
+  - **Why:**
+    - Node's built-in `fetch` closes idle keep-alive connections after a few seconds by default. A question asked after a pause probably pays DNS, TCP and TLS again.
+    - The Claude path builds a new SDK client on every call ([claude.js:14](src/utils/claude.js#L14)), so it never reuses a connection.
+  - **Done when:**
+    - One shared Anthropic client is created per app run.
+    - OpenAI calls use a connection that stays open (try Electron's `net.fetch` and measure).
+    - A cheap warm-up request runs at session start.
+    - L1 shows no handshake cost on later questions.
+
+- [ ] **L5. Render streamed answers incrementally**: M · do together with S1
+  - **Why:**
+    - On every token, the main process sends the whole answer so far ([openai.js:462](src/utils/openai.js#L462)).
+    - The renderer then parses all of it with `marked`, parses it again with `DOMParser` to wrap every word in its own `<span>`, and replaces the container's `innerHTML` ([AssistantView.js:597–641](src/components/views/AssistantView.js#L597-L641), [:953](src/components/views/AssistantView.js#L953)).
+    - Work per token grows with answer length, and it runs on the same thread as audio capture (L7).
+  - **Done when:**
+    - Updates are batched to one render per animation frame (or every 50 ms).
+    - IPC carries only the new text.
+    - Word spans are dropped, or applied once when the answer finishes.
+    - The DevTools performance panel shows no task over 50 ms while a 1,500-token answer streams.
+
+- [ ] **L6. Make Claude screen answers fast**: S
+  - **Why:** `claude-opus-5` thinks before it writes, and the thinking is hidden. The ~5k-token system prompt is resent uncached on every call ([claude.js:27](src/utils/claude.js#L27)).
+  - **Done when:**
+    - `output_config.effort` is set explicitly (start at `low`, compare with `medium`).
+    - `cache_control` is set on the system prompt.
+    - `claude-opus-5-5` has been evaluated: it is cheaper ($4/$20 per million tokens against $5/$25), and it supports fast mode (`speed: "fast"`), with up to 2.5× faster output at $8/$40.
+    - The refusal fallback stays either way.
+    - Time to first token is compared before and after, using L1.
+
+- [ ] **L7. Move audio work off the UI thread**: M
+  - **Why:**
+    - `ScriptProcessorNode` runs on the renderer's main thread ([renderer.js:384](src/utils/renderer.js#L384), [:417](src/utils/renderer.js#L417), [:447](src/utils/renderer.js#L447)), the same thread as markdown rendering.
+    - Each 100 ms chunk is base64-encoded in JavaScript and sent with an awaited IPC call.
+    - A slow render can delay or drop audio, which delays the transcript.
+  - **Done when:**
+    - An `AudioWorklet` captures the audio.
+    - Raw `ArrayBuffer`s go to the main process through a fire-and-forget channel or a `MessagePort`.
+    - No audio gaps appear while a long answer renders.
+
+- [ ] **L8. Send fewer input tokens per question**: M · needs T1
+  - **Why:**
+    - Every question sends a ~13k-character system prompt, a résumé of up to 8k characters, and up to 30 turns of history ([openai.js:383](src/utils/openai.js#L383)). More input means a slower first token and higher cost.
+    - OpenAI caches identical prompt prefixes automatically. But the answer-length rule sits near the top of the prompt ([openai.js:189](src/utils/openai.js#L189)), so changing the length mode invalidates almost the whole cached prefix.
+  - **Done when:**
+    - The prompt is cut down, with each cut scored against T1.
+    - The length rule moves to the end.
+    - History is trimmed by token budget.
+    - The `cached_tokens` usage field confirms cache hits from the second question on.
+
+- [ ] **L9. Speed up the screen path**: S/M
+  - **Why:**
+    - Pressed from the main screen, `+` first waits for the whole session start, including the live-audio WebSocket, before the screenshot is taken ([renderer.js:833](src/utils/renderer.js#L833)).
+    - The image goes through canvas, Blob, FileReader and base64 before it reaches IPC.
+    - It is sent at `detail: 'high'` ([openai.js:374](src/utils/openai.js#L374)).
+  - **Done when:**
+    - Screen analysis starts at once, and the live session connects in parallel.
+    - Image size, quality and detail level are tuned on T1 screenshots for legibility against time.
+    - L1 shows each step's cost.
+
+- [ ] **L10. Make the live session start fast and never pause**: M
+  - **Why:**
+    - Starting a session waits for the WebSocket before capture starts.
+    - Realtime sessions have a maximum length. When it is reached, the socket closes, reconnecting waits 2 s ([openai.js:64](src/utils/openai.js#L64)), and audio sent meanwhile is dropped ([openai.js:731](src/utils/openai.js#L731)).
+  - **Done when:**
+    - Connecting and capture setup run in parallel.
+    - The session is replaced before it reaches its limit, with overlap, so there is no gap in transcription.
+
+- [ ] **L11. Choose models on measured speed and quality**: M · needs T1
+  - **Why:** The model is the largest single part of time to first token. Different question types need different amounts of model: a multiple-choice question needs only a letter.
+  - **Done when:**
+    - Each path (voice, screen, MCQ) uses a model picked on L1 time-to-first-token plus its T1 score.
+    - OpenAI's priority processing tier has been tried and either adopted or ruled out with numbers.
+
+- [ ] **L12. Show the question as it is heard**: S
+  - **Why:** The UI shows nothing until the first answer token arrives. The realtime API streams partial transcripts.
+  - **Done when:**
+    - The question appears while the interviewer is still talking.
+    - The status steps through Heard → Thinking → Answering.
+
+- [ ] **L13. 60-minute soak test: CPU, memory, disk**: S
+  - **Why:**
+    - Every turn rewrites the whole session file with synchronous file I/O on the main process ([storage.js:402](src/storage.js#L402)). This blocks the same thread that forwards audio and streamed tokens.
+    - The list of responses kept in the renderer grows for the whole session.
+    - Item C1 removes about 380 MB of unused dependencies that also slow install and first start.
+  - **Done when:**
+    - Session writes are asynchronous and off the hot path.
+    - A 60-minute recorded session shows flat memory, low idle CPU, and no slowdown in L1 numbers from start to finish.
+
+- [ ] **L14. Pre-write answers to likely CV questions**: M/L · needs L1 and T1
+  - **Why:**
+    - Questions about the candidate's own background are predictable from the CV: "tell me about yourself", "walk me through project X", "why are you leaving your current role".
+    - Today each one still waits for the model to write the answer. An answer written before the interview can appear as soon as the question is recognised, with no model time.
+    - It removes model time only. The waits for the end of speech and the transcript still apply (L2 and L3 cut those).
+  - **What to do:**
+    - When the CV is uploaded, generate answers to a short list of likely questions from the CV and session profile.
+    - Store them locally with the CV, and let the user read and edit them before the interview.
+    - When a transcript arrives, match it against the prepared questions. On a confident match, show the prepared answer at once. Otherwise, answer through the normal path.
+  - **Open questions:**
+    - **How to match:**
+      - Keywords are instant but brittle.
+      - An embeddings call adds one short network request.
+      - A model call to classify gives back much of the time saved.
+      - Local embeddings would need the ML packages C1 removes.
+      - Measure each option with L1 and score it with T1.
+    - **Wrong matches:** a wrong match shows a confident, wrong answer. Prefer falling through to the normal path when unsure.
+    - **Follow-ups:** questions such as "tell me more about that" depend on what was just said, so they need the normal path.
+  - **Done when:**
+    - Prepared answers are generated from the CV, editable, stored only on the device, and deleted along with the CV (see U1).
+    - T1 includes CV questions and paraphrases of them. The wrong-match rate is measured and stays under an agreed limit.
+    - For matched questions, L1 shows the answer on screen within 100 ms of the transcript.
+
+---
+
+## 2. Security and legal (release blockers)
+
+- [ ] **S1. Close the renderer-to-Node gap**: L · do together with L5
+  - **Why:** The main window runs with `nodeIntegration: true` and `contextIsolation: false` ([window.js:64](src/utils/window.js#L64)). AI output goes into `innerHTML` after `marked` with `sanitize: false` ([AssistantView.js:603](src/components/views/AssistantView.js#L603), [:958](src/components/views/AssistantView.js#L958); [DebriefView.js:186](src/components/views/DebriefView.js#L186)). Text on screen or spoken in the call can steer the model into returning HTML with an event handler. That handler runs with full Node access, so it can run any command on the user's machine.
+  - **Done when:**
+    - `contextIsolation: true`, `nodeIntegration: false` and `sandbox: true` are set.
+    - The renderer reaches the main process only through a `contextBridge` preload. The coding overlay already works this way ([codingOverlayPreload.js](src/utils/codingOverlayPreload.js)).
+    - All markdown passes through DOMPurify.
+    - A CSP blocks inline script.
+  - **Effort note:** About 20 `window.require('electron')` calls in components, plus [renderer.js](src/utils/renderer.js), move to the preload API.
+
+- [ ] **S2. Validate every IPC input in the main process**: M
+  - **Why:** Session ids go straight into file paths ([storage.js:398](src/storage.js#L398)). An id such as `../../x` can read, write or delete `.json` files anywhere the user can. `open-external` passes any URL to `shell.openExternal` ([index.js:297](src/index.js#L297)). `set-config` and `set-preferences` store any object they receive.
+  - **Done when:**
+    - Session ids must match `/^\d{13}$/`.
+    - `open-external` accepts only `https:` URLs on an allowlist.
+    - Config and preference writes accept only known keys and types.
+
+- [ ] **S3. Encrypt stored API keys**: S
+  - **Why:** Keys are plain JSON in `%APPDATA%\phantom-config\credentials.json` ([storage.js:65](src/storage.js#L65)).
+  - **Done when:** Keys are encrypted with Electron `safeStorage`, and any plaintext file is migrated, then deleted.
+
+- [x] **S4. Stop logging user content and secrets**: S · done: transcripts, questions and answers are logged as lengths; `DEBUG_CONTENT=1` logs the text. The token-in-URL log is in `cloud.js`, which is never loaded and is deleted by C1.
+  - **Why:** Every transcript and full answer goes to the console ([openai.js:110](src/utils/openai.js#L110), [:877](src/utils/openai.js#L877)). [cloud.js:40](src/utils/cloud.js#L40) logs a URL that contains the auth token.
+  - **Done when:** Logs carry event names, lengths, ids and the L1 timings, not text. A local `DEBUG` flag turns content logging on.
+
+- [ ] **S5. Upgrade Electron and clear the audit**: M
+  - **Why:** Electron 30 is long out of security support. `npm audit` reports 68 vulnerabilities (4 critical, 45 high), including `ws`, a direct dependency. A newer Chromium and V8 may also help rendering speed (measure with L1).
+  - **Done when:**
+    - Electron is on a supported major.
+    - `npm audit --omit=dev` shows no critical or high findings.
+    - Capture still works on all three operating systems.
+
+- [ ] **S6. Resolve the licence**: S to decide, L if code must be replaced
+  - **Why:**
+    - The first commit was GPL-3.0, and the next one replaced it with a proprietary licence (`f988308`, `adfa5e9`).
+    - The code layout (`gemini.js`, `SystemAudioDump`, the Forge config comments) suggests it comes from the open-source *Cheating Daddy* project. This still needs confirming.
+    - GPL-derived code cannot be relicensed as closed source.
+    - The bundled `src/assets/SystemAudioDump` is a third-party binary that ships without its licence.
+  - **Done when:**
+    - Where the code came from is confirmed.
+    - Either the GPL is restored and complied with, or the derived code is replaced, or permission is obtained.
+    - A `NOTICE` file lists third-party licences.
+
+- [ ] **S7. Get legal review of recording and positioning**: S to start
+  - **Why:**
+    - The app transcribes the other party's voice and sends it to OpenAI without their knowledge.
+    - Many jurisdictions require every party's consent before recording, and GDPR applies to EU users.
+    - The product is built for covert use in interviews and exams: a "silent ghostwriter" prompt, an Exam profile, a window hidden from screen share, and an emergency erase. That breaks most employers' and schools' rules.
+    - These points will matter to app stores, payment processors and the "official website" sales model the licence describes.
+  - **Done when:** A lawyer has reviewed the product, terms of use and a privacy notice exist, and the product's positioning is decided.
+  - **Timing:** Start S6 and S7 on day one. Their outcome can change what ships.
+
+---
+
+## 3. Bugs
+
+- [ ] **B1. Local AI mode: wire it up or remove it**: M to wire up, S to remove
+  - **Why:** The UI and README offer an Ollama mode, but the backend always refuses to start it ([openai.js:1107](src/utils/openai.js#L1107)), and `localai.js` is never loaded.
+  - **Done when:** Either the mode works end to end, or the mode, its settings, its README section and its dependencies are removed.
+  - **Recommendation:** Remove it now (C1). Bring it back later behind the provider interface in C2.
+
+- [ ] **B2. Claude-only sessions ignore the résumé and profile**: S
+  - **Why:** Context is loaded only when the OpenAI live session starts ([openai.js:772](src/utils/openai.js#L772)). The Claude-only path skips that step ([PhantomApp.js:733](src/components/app/PhantomApp.js#L733)).
+  - **Done when:** One session-start call sets the profile and custom prompt for every provider, and a test covers it.
+
+- [ ] **B3. Questions asked during an answer are dropped**: M
+  - **Why:** `generateAnswer` returns "Already answering" while an answer is still streaming ([openai.js:354](src/utils/openai.js#L354)). A follow-up question, or pressing `+` mid-answer, is lost. L3 needs this fixed first.
+  - **Done when:** New requests either queue, or cancel the current answer through an `AbortController`. The user never sees "Already answering".
+
+- [ ] **B4. The Whisper fallback answers half-finished questions, sometimes twice**: M
+  - **Why:** A 7-second timer starts when speech begins ([openai.js:890](src/utils/openai.js#L890)). A question longer than 7 seconds is transcribed from partial audio and answered, then answered again when the real transcript arrives.
+  - **Done when:** The fallback runs only after speech stops with no transcript, and a late transcript is de-duplicated.
+
+- [ ] **B5. "Mic + speaker" audio mode corrupts the audio**: M
+  - **Why:** Microphone and system audio are appended chunk by chunk to the same realtime buffer ([openai.js:1109–1129](src/utils/openai.js#L1109-L1129)), interleaving two streams on one timeline. The candidate's own speech also gets answered.
+  - **Done when:** Either the streams are mixed into one before sending, or they go to separate sessions so that only the other party's speech triggers answers.
+
+- [ ] **B6. macOS: right audio channel dropped, Intel Macs unsupported**: S/M
+  - **Why:** `convertStereoToMono` keeps only the left channel ([openai.js:1071](src/utils/openai.js#L1071)). `SystemAudioDump` is built for arm64 only.
+  - **Done when:** Both channels are averaged, and the binary is built from source as a signed universal binary.
+
+- [ ] **B7. Remaining debrief gaps**: S
+  - **Why:** Only OpenAI can write a debrief ([openai.js:551](src/utils/openai.js#L551)). Sessions with only screen questions never get one ([openai.js:547](src/utils/openai.js#L547)). An API error looks the same as "nothing to analyse".
+  - **Done when:**
+    - Whichever provider is configured writes the debrief.
+    - Screen-only sessions get one.
+    - Errors show a message with a retry button.
+
+- [ ] **B8. The `+` key is taken system-wide**: S
+  - **Why:** The analyze-screen shortcut is a bare `Plus`, plus the numpad `+` ([window.js:151](src/utils/window.js#L151), [:303](src/utils/window.js#L303)). Both are registered for the app's whole lifetime.
+  - **Done when:** The default uses a modifier key, or shortcuts without a modifier are registered only while a session is active.
+
+- [ ] **B9. Screen capture picks the wrong monitor**: S
+  - **Why:** The capture handler always takes `sources[0]` ([window.js:82](src/utils/window.js#L82)), and the still-frame fallback always uses the primary display ([window.js:386](src/utils/window.js#L386)).
+  - **Done when:** By default it captures the display Phantom is on, and the user can pick another.
+
+- [ ] **B10. Small bugs**: S in total
+  - [ ] `index.html` loads a `script.js` that doesn't exist ([index.html:199](src/index.html#L199)).
+  - [ ] `update-keybinds` is handled twice ([index.js:307](src/index.js#L307), [window.js:334](src/utils/window.js#L334)).
+  - [ ] The update check runs twice ([AppHeader.js:212](src/components/app/AppHeader.js#L212), [PhantomApp.js:484](src/components/app/PhantomApp.js#L484)). It reads `package.json` from `master`, so any push shows "update available".
+  - [ ] The Exam profile is missing from the answer prompt's profile map ([openai.js:157](src/utils/openai.js#L157)).
+  - [ ] Answers are forced to English ([openai.js:175](src/utils/openai.js#L175)), while the stored `selectedLanguage` setting does nothing.
+  - [ ] The "get API key" links still point to Google AI Studio and Groq ([PhantomApp.js:750](src/components/app/PhantomApp.js#L750)).
+  - [ ] Saved API keys are never checked. Make one cheap test call on save and show a clear error.
+  - [ ] Verify: `sendToRenderer` sends to `BrowserWindow.getAllWindows()[0]` ([openai.js:67](src/utils/openai.js#L67)). Confirm answers still reach the main window while the coding overlay is open, or target the main window explicitly.
+
+---
+
+## 4. Cleanup and structure
+
+- [ ] **C1. Delete dead code and dependencies**: S
+  - **Why:**
+    - `gemini.js` (1,138 lines), `localai.js` (437), `cloud.js` (208) and `prompts.js` (225) are never loaded.
+    - `renderer.js` keeps an unused `captureScreenshot` ([renderer.js:473](src/utils/renderer.js#L473)).
+    - Storage still holds Gemini and Groq daily limits ([storage.js:253–396](src/storage.js#L253-L396)) and a Groq key.
+    - The Google Search toggle does nothing ([openai.js:1239](src/utils/openai.js#L1239)).
+    - `@huggingface/transformers`, `onnxruntime-node`, `onnxruntime-web`, `sharp`/`@img`, `@google/genai` and `ollama` take about 380 MB of `node_modules`. The ONNX and transformers packages are also unpacked into the installer (`forge.config.js` → `asar.unpack`).
+  - **Done when:** All of it is removed (or parked on a branch if Local AI comes back), with installer size and cold-start time recorded before and after.
+
+- [ ] **C2. Split `openai.js` and rename the Gemini leftovers**: M · together with S1
+  - **Why:** One 1,337-line file holds transcription, question detection, answers for two providers, the debrief, the Whisper fallback, macOS audio and every IPC handler. Names such as `initialize-gemini`, `setupGeminiIpcHandlers` and `geminiSessionRef` describe a backend that is no longer used.
+  - **Done when:**
+    - Transcription, answer providers, debrief, audio capture and IPC each live in their own module.
+    - All answer providers share one streaming interface that supports cancellation (needed for B3 and L3).
+
+- [ ] **C3. Settle the tech direction and fix `AGENTS.md`**: S
+  - **Why:** `AGENTS.md` prescribes strict TypeScript, React 19, shadcn and `npm run typecheck`. None of these exist; the app is plain JavaScript and Lit.
+  - **Done when:** The decision is written down, and `AGENTS.md` and `README.md` describe the real stack and the features that actually work.
+  - **Recommendation:** Keep Lit, and add `// @ts-check` with JSDoc types file by file. A framework rewrite would not help latency.
+
+- [ ] **C4. Add linting**: S
+  - **Done when:** ESLint runs with a small rule set alongside `prettier --check`, and both run in CI (T4).
+
+---
+
+## 5. Tests and CI
+
+- [ ] **T1. An eval set for answers**: M · L8 and L11 need it
+  - **Done when:**
+    - There are 30–50 real questions (recorded voice clips and screenshots), each with a graded expected answer.
+    - A script scores any prompt or model change against them.
+    - Prompt and model changes ship only with a score attached.
+  - **Why it matters:** The current ~13k-character prompt grew by adding rules without measuring them, including a dedicated rule for one specific question ([openai.js:198](src/utils/openai.js#L198)).
+
+- [ ] **T2. Unit tests with `node:test` (no new dependencies)**: M
+  - **Cover first:**
+    - The storage merge in `saveSession`, and session-id validation.
+    - `isAddressedToCandidate` and `isMeaningfulTranscript`.
+    - The OpenAI streaming parser.
+    - Version comparison.
+    - The résumé parser.
+  - **Done when:** `npm test` runs them, and every B fix lands with a test.
+
+- [ ] **T3. Electron smoke test plus a latency regression check**: M
+  - **Done when:** A Playwright test using `_electron.launch` checks this flow against mocked AI providers:
+    1. The app starts and a session starts.
+    2. An answer streams in.
+    3. Closing the session shows the debrief.
+    4. A recorded 1,500-token stream is replayed, and the test fails if any render frame exceeds 50 ms (guards L5).
+
+- [ ] **T4. CI on GitHub Actions**: S
+  - **Done when:** Every pull request runs:
+    - `npm ci`
+    - `prettier --check` and lint
+    - `npm test`
+    - `npm audit --omit=dev --audit-level=high`
+    - `electron-forge package` on Windows, macOS and Linux
+
+---
+
+## 6. Packaging and release
+
+- [ ] **R1. Code signing**: M
+  - **Why:** Windows builds are unsigned, so SmartScreen warns users. macOS signing and notarisation are commented out in `forge.config.js`.
+  - **Done when:** CI produces signed (and, on macOS, notarised) builds, with the signing secrets stored in CI.
+
+- [ ] **R2. Tighten macOS entitlements**: S
+  - **Why:** `entitlements.plist` grants `cs.debugger`, `cs.disable-library-validation` and `network.server`. The current code doesn't appear to need them.
+  - **Done when:** Each entitlement has a reason, and the signed app still captures audio and the screen.
+
+- [ ] **R3. Real auto-update**: M
+  - **Why:** Today there is only a banner linking to GitHub releases, triggered by `package.json` on `master`.
+  - **Done when:** The app updates itself from signed, published releases.
+
+- [ ] **R4. Release hygiene**: S
+  - **Done when:** Every release has a git tag and a `CHANGELOG.md` entry, and the version in `package.json` matches the tag.
+
+---
+
+## 7. Product and UX
+
+- [ ] **U1. Data retention controls**: S/M
+  - **Why:** History stores full transcripts of the other party indefinitely.
+  - **Done when:**
+    - The user can set history to auto-delete after N days.
+    - A single session can be deleted.
+    - A session can be exported as Markdown.
+
+- [ ] **U2. Errors users can act on**: S
+  - **Done when:** Quota, invalid-key and network errors from either provider show a plain message and the fix. Reconnect progress is visible.
+
+- [ ] **U3. Session cost meter**: M
+  - **Done when:** The assistant view shows tokens and estimated cost for the current session, using the usage fields both APIs return.
+
+- [ ] **U4. Formatted debrief and History**: S · needs S1
+  - **Why:** These are plain text for now on purpose (see S1).
+  - **Done when:** Markdown renders through the same sanitiser as answers.
+
+- [ ] **U5. Accessibility pass**: M
+  - **Done when:** The Lit views have a sensible keyboard focus order, every icon-only button has an accessible name, and all 9 themes meet WCAG AA contrast.
+
+---
+
+## Suggested order
+
+| When | Items | Why this order |
+|---|---|---|
+| Week 1 | L1, then L2, L4, L6; commit section 0; C1, S3, S4; T2 and T4 skeletons | Measure first, then the cheapest latency wins. Less code and a safety net before the big changes. |
+| Week 2 | B3 → L3; L5 + S1 + C2 together; L12 | Cancellation unlocks speculative answers. Rendering, security and the module split touch the same code, so do them once. |
+| Week 3 | T1, then L8, L11, L14; L7, L9, L10 | Prompt, model and matching changes need the eval set. Then audio and session plumbing. |
+| Week 4 | S2, S5, L13, B1–B10 | Hardening, Electron upgrade, soak test, and the remaining bugs, each with a test. |
+| Weeks 5–6 | T3, R1–R4, U1–U5 | Latency regression guard, signed builds and auto-update, then UX. |
+| From day 1, in parallel | S6, S7 | Legal outcomes can change what ships. |
