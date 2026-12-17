@@ -359,9 +359,17 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - Screen-only sessions get one.
     - Errors show a message with a retry button.
 
-- [ ] **B8. The `+` key is taken system-wide**: S
+- [x] **B8. The `+` key is taken system-wide**: S
   - **Why:** The analyze-screen shortcut is a bare `Plus`, plus the numpad `+` ([window.js:151](src/utils/window.js#L151), [:303](src/utils/window.js#L303)). Both are registered for the app's whole lifetime.
   - **Done when:** The default uses a modifier key, or shortcuts without a modifier are registered only while a session is active.
+  - **Status:** Done on `dev` with the second option, so `+` stays the key ([window.js](src/utils/window.js), `setSessionShortcuts`).
+    - Any shortcut without Ctrl, Alt, Shift or Cmd, including `+` and the numpad `+`, is held only from session start until the session is closed. The rest of the time the key types normally in other apps.
+    - Shortcuts with a modifier, including a rebound Analyze Screen, still work at all times.
+    - The session starts in the `initialize-gemini` and `start-new-session` handlers, even if live listening fails to connect, and ends in `close-session`.
+    - Trade-off: `+` no longer starts a session from the start screen. Start with `Ctrl + Enter`, or rebind Analyze Screen to a key with a modifier.
+    - The README and the settings description now say this.
+    - [window.test.js](src/utils/window.test.js) covers it. The test fails if the session check is removed.
+    - The real-app controls run (26/26) checks that `+` is free before a session, held from a real session start and after a keybind change, and freed when the session closes.
 
 - [x] **B9. Screen capture picks the wrong monitor**: S
   - **Why:** The capture handler always takes `sources[0]` ([window.js:82](src/utils/window.js#L82)), and the still-frame fallback always uses the primary display ([window.js:386](src/utils/window.js#L386)).
@@ -443,7 +451,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - [x] The résumé parser: text and Markdown files, unsupported types, and text cleanup ([resumeParser.test.js](src/utils/resumeParser.test.js)). PDF and DOCX need sample files.
     - [x] The main-window preload: channel allowlist, no leak of the real `ipcRenderer`, and no Node use in page code ([preload.test.js](src/preload.test.js), S1).
   - **Done when:** `npm test` runs them, and every B fix lands with a test.
-  - **Status:** `npm test` runs 29 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
+  - **Status:** `npm test` runs 30 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
 
 - [ ] **T3. Electron smoke test plus a latency regression check**: M
   - **Done when:** A Playwright test using `_electron.launch` checks this flow against mocked AI providers:

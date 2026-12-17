@@ -166,11 +166,33 @@ function getDefaultKeybinds() {
     };
 }
 
+// A shortcut without a modifier (the default "+") takes that key from every app, so it is held only during a session.
+const MODIFIER = /^(Command|Cmd|Control|Ctrl|CommandOrControl|CmdOrCtrl|Alt|Option|AltGr|Shift|Super|Meta)\+/i;
+let sessionActive = false;
+let bareShortcuts = [];
+
+function setSessionShortcuts(active) {
+    if (active === sessionActive) return;
+    sessionActive = active;
+    for (const { accelerator, handler, label } of bareShortcuts) {
+        if (active) tryRegister(accelerator, handler, label);
+        else globalShortcut.unregister(accelerator);
+    }
+}
+
+function registerShortcut(accelerator, handler, label) {
+    if (!accelerator) return;
+    if (!MODIFIER.test(accelerator)) {
+        bareShortcuts.push({ accelerator, handler, label });
+        if (!sessionActive) return;
+    }
+    tryRegister(accelerator, handler, label);
+}
+
 // Registers one global shortcut and logs the real outcome — globalShortcut.register()
 // returns false (rather than throwing) when the accelerator is invalid or already taken
 // by another app, so callers must check the return value instead of assuming success.
-function registerShortcut(accelerator, handler, label) {
-    if (!accelerator) return;
+function tryRegister(accelerator, handler, label) {
     try {
         if (globalShortcut.register(accelerator, handler)) {
             console.log(`Registered ${label}: ${accelerator}`);
@@ -187,6 +209,7 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
 
     // Unregister all existing shortcuts
     globalShortcut.unregisterAll();
+    bareShortcuts = [];
 
     const primaryDisplay = screen.getPrimaryDisplay();
     const { width, height } = primaryDisplay.workAreaSize;
@@ -323,17 +346,7 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
         const accelerators = [keybinds.analyzeScreen];
         if (keybinds.analyzeScreen === 'Plus') accelerators.push('numadd');
 
-        for (const accelerator of accelerators) {
-            try {
-                if (globalShortcut.register(accelerator, analyzeScreen)) {
-                    console.log(`Registered analyzeScreen: ${accelerator}`);
-                } else {
-                    console.warn(`analyzeScreen shortcut ${accelerator} is already taken by another app`);
-                }
-            } catch (error) {
-                console.error(`Failed to register analyzeScreen (${accelerator}):`, error);
-            }
-        }
+        for (const accelerator of accelerators) registerShortcut(accelerator, analyzeScreen, 'analyzeScreen');
     }
 }
 
@@ -430,6 +443,7 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
 module.exports = {
     captureDisplay,
     sourceForDisplay,
+    setSessionShortcuts,
     createWindow,
     getDefaultKeybinds,
     updateGlobalShortcuts,

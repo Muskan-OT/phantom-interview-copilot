@@ -5,7 +5,7 @@ A real-time AI assistant that provides contextual help during interviews, sales 
 ## Features
 
 - **Live audio Q&A**: transcribes what's being said in real time (OpenAI Realtime API) and streams back a spoken-style answer
-- **On-demand screen analysis**: press **`+`** from anywhere — even with another app focused — to capture the screen and get an answer, no clicking required
+- **On-demand screen analysis**: during a session, press **`+`** from anywhere — even with another app focused — to capture the screen and get an answer, no clicking required
 - **Two interchangeable AI backends**: bring your own OpenAI key, your own Claude (Anthropic) key, or both — screen analysis can use either, live listening uses OpenAI
 - **Local AI mode**: run entirely offline via [Ollama](https://ollama.com) + local Whisper, no API key needed
 - **Answer length control**: Quick / Full / Verbose, switchable per session
@@ -47,7 +47,7 @@ All shortcuts are global (they work even when Phantom isn't the focused window) 
 | Scroll response up/down | `Ctrl + Shift + Up/Down` | `Cmd + Shift + Up/Down` |
 | Emergency erase (wipe & quit) | `Ctrl + Shift + E` | `Cmd + Shift + E` |
 
-> A shortcut with no modifier key (like the default `+`) is captured system-wide while Phantom is running — pressing it in any other app triggers Phantom instead of typing that character. Keep this in mind when rebinding shortcuts in Settings.
+> A shortcut with no modifier key (like the default `+`) is held only while a session is running. During a session, pressing it in any other app triggers Phantom instead of typing that character. Outside a session the key types normally, so start a session with `Ctrl + Enter` (`Cmd + Enter`) first.
 
 ## Audio Capture
 

@@ -12,6 +12,7 @@ const { saveDebugAudio } = require('../audioUtils');
 const { getApiKey, getClaudeApiKey, getPreferences, updatePreference, saveSession, getSession } = require('../storage');
 const { streamClaudeScreenAnswer, describeClaudeError, CLAUDE_MODEL } = require('./claude');
 const latency = require('./latency');
+const { setSessionShortcuts } = require('./window');
 
 // "Mini" OpenAI models, as requested.
 // Realtime is used ONLY for live speech-to-text. The actual answers are written
@@ -1253,6 +1254,7 @@ function setupGeminiIpcHandlers(sessionRef) {
     latency.setupLatencyIpc();
 
     ipcMain.handle('initialize-gemini', async (event, apiKey, customPrompt, profile = 'interview', language = 'en-US') => {
+        setSessionShortcuts(true); // the session runs on even if live listening fails to connect
         const session = await initializeOpenAISession(apiKey, customPrompt, profile, language);
         if (session) {
             sessionRef.current = session;
@@ -1365,6 +1367,7 @@ function setupGeminiIpcHandlers(sessionRef) {
     });
 
     ipcMain.handle('close-session', async () => {
+        setSessionShortcuts(false);
         try {
             stopMacOSAudioCapture();
             isUserClosing = true;
@@ -1390,6 +1393,7 @@ function setupGeminiIpcHandlers(sessionRef) {
 
     // B2: Claude-only sessions start no live session, so the renderer sends the profile and custom prompt (CV) here.
     ipcMain.handle('start-new-session', async (event, profile, customPrompt) => {
+        setSessionShortcuts(true);
         try {
             initializeNewSession(typeof profile === 'string' ? profile : null, typeof customPrompt === 'string' ? customPrompt : '');
             return { success: true, sessionId: currentSessionId };

@@ -317,7 +317,7 @@ export class CustomizeView extends LitElement {
 
     getKeybindActions() {
         return [
-            { key: 'analyzeScreen', name: 'Analyze Screen', description: 'Capture the screen and generate an answer (works from any app)' },
+            { key: 'analyzeScreen', name: 'Analyze Screen', description: 'Capture the screen and generate an answer (works from any app; a key without Ctrl or Alt works only during a session)' },
             { key: 'moveUp', name: 'Move Window Up', description: 'Move the app window up' },
             { key: 'moveDown', name: 'Move Window Down', description: 'Move the app window down' },
             { key: 'moveLeft', name: 'Move Window Left', description: 'Move the app window left' },
