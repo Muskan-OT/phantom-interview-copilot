@@ -229,6 +229,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
       - The page gets `window.electron.ipcRenderer` with `invoke`, `send`, `on` and `removeAllListeners`, each limited to a fixed list of channels, plus `window.electron.platform`.
       - Nothing the bridge returns is the real `ipcRenderer`. Listeners get `null` in place of the IPC event, and `on()` returns an unsubscribe function, because `removeListener(channel, fn)` cannot match a function after it crosses the bridge.
       - [preload.test.js](src/preload.test.js) follows the scripts `index.html` loads and their imports. It fails if a channel they use is missing from the list, or if any of them uses `require` or `process`.
+        - The first version of the scan missed `generate-debrief`, because PhantomApp splits that call across two lines. Ending a session would have produced no debrief. The channel is now listed, the scan reads split calls, and a further test fails on any bridge method that does not exist or any channel that is not a literal.
       - The real app was started with its config in a temp folder:
         - The page has no `require`, `process` or `module`.
         - Storage works through the bridge, and an unknown channel is refused.

@@ -6,6 +6,7 @@ const INVOKE = new Set([
     'capture-screen-still',
     'close-coding-overlay',
     'close-session',
+    'generate-debrief',
     'get-app-version',
     'initialize-cloud',
     'initialize-gemini',

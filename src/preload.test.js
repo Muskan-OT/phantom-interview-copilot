@@ -64,7 +64,8 @@ function pageSources() {
 test('every IPC channel the page uses is allowlisted in the preload', async () => {
     const used = [];
     for (const { file, source } of pageSources()) {
-        for (const [, method, channel] of source.matchAll(/ipcRenderer\.(invoke|send|on|removeAllListeners)\(\s*['"`]([^'"`]+)['"`]/g)) {
+        // \s* lets the scan see calls split across lines, such as `ipcRenderer\n.invoke('generate-debrief')`.
+        for (const [, method, channel] of source.matchAll(/ipcRenderer\s*\.(invoke|send|on|removeAllListeners)\(\s*['"`]([^'"`]+)['"`]/g)) {
             used.push({ file, method, channel });
         }
     }
@@ -74,6 +75,15 @@ test('every IPC channel the page uses is allowlisted in the preload', async () =
         if (method === 'invoke') await assert.doesNotReject(bridge.invoke(channel), where);
         else if (method === 'send') assert.doesNotThrow(() => bridge.send(channel), where);
         else assert.doesNotThrow(() => bridge.on(channel, () => {})(), where);
+    }
+});
+
+test('page code calls only bridge methods, always with a literal channel', () => {
+    for (const { file, source } of pageSources()) {
+        for (const [call, method] of source.matchAll(/ipcRenderer\s*\.\s*(\w+)\(\s*(?:['"`])?/g)) {
+            assert.ok(Object.keys(bridge).includes(method), `${file}: ipcRenderer.${method} does not exist on the bridge`);
+            assert.match(call, /['"`]$/, `${file}: ipcRenderer.${method} with a computed channel cannot be checked against the allowlist`);
+        }
     }
 });
 
