@@ -26,7 +26,14 @@ require.cache[claudePath] = {
         },
     },
 };
-const { isAddressedToCandidate, isMeaningfulTranscript, readChatStream, generateSessionDebrief } = require('./openai');
+const {
+    isAddressedToCandidate,
+    isMeaningfulTranscript,
+    readChatStream,
+    generateSessionDebrief,
+    sendSpeakerAudio,
+    sendMicAudio,
+} = require('./openai');
 const storage = require('../storage');
 
 test.after(() => fs.rmSync(home, { recursive: true, force: true }));
@@ -118,4 +125,29 @@ test('the debrief uses whichever key is set, covers screen-only sessions and rep
     assert.match(fetchCalls[0].messages[1].content, /Q: What is a closure\?/);
     reply = { status: 429, body: { error: { message: 'Rate limit reached' } } };
     await assert.rejects(generateSessionDebrief([], screenOnly, 'interview'), /OpenAI error 429: Rate limit reached/);
+});
+
+test('mic and speaker audio are mixed into one stream, and the mic alone is sent as is (B5)', t => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1000000 });
+    const sent = [];
+    const session = { sendAudio: b64 => sent.push(Buffer.from(b64, 'base64')) };
+    const pcm = (...samples) => {
+        const b = Buffer.alloc(samples.length * 2);
+        samples.forEach((s, i) => b.writeInt16LE(s, i * 2));
+        return b.toString('base64');
+    };
+    const samples = b => Array.from({ length: b.length / 2 }, (_, i) => b.readInt16LE(i * 2));
+
+    sendMicAudio(session, pcm(1, 2, 3));
+    assert.deepStrictEqual(samples(sent.pop()), [1, 2, 3], 'no speaker audio: the mic goes as is');
+
+    sendSpeakerAudio(session, pcm(10, 20, 30));
+    sendMicAudio(session, pcm(1, 2, 30000));
+    assert.strictEqual(sent.length, 1, 'the mic chunk is not sent on its own');
+    sendSpeakerAudio(session, pcm(100, -200, 30000));
+    assert.deepStrictEqual(samples(sent.pop()), [101, -198, 32767], 'added sample by sample, clipped');
+
+    t.mock.timers.tick(1000);
+    sendMicAudio(session, pcm(5));
+    assert.deepStrictEqual(samples(sent.pop()), [5], 'speaker quiet: the mic goes on its own again');
 });

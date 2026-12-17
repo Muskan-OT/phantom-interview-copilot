@@ -74,6 +74,13 @@ let speechActive = false;
 const utterances = new Map(); // item id -> { audio, timer, settled }
 const WHISPER_FALLBACK_MS = 5000;
 
+// B5: with mic and speaker both on, each mic sample is added to the speaker sample of the same moment,
+// so the realtime model hears one timeline instead of the two streams' chunks taking turns.
+const MIC_QUEUE_MAX = 24000; // bytes: 0.5 s of 24 kHz PCM16 mono
+const SPEAKER_IDLE_MS = 300; // no speaker audio for this long: the mic is sent on its own
+let micQueue = Buffer.alloc(0);
+let lastSpeakerAt = 0;
+
 // L1: wall-clock times of the latest speech_stopped, copied onto the next queued question.
 let lastSpeechStop = {};
 
@@ -807,11 +814,32 @@ function buildMultipartBody(wavBuffer, filename, boundary, languageCode) {
     return Buffer.concat([head, wavBuffer, modelPart, languagePart, closing]);
 }
 
-function clearUtterances() {
+function clearPendingAudio() {
     for (const u of utterances.values()) clearTimeout(u.timer);
     utterances.clear();
     speechAudioBuffer = [];
     speechActive = false;
+    micQueue = Buffer.alloc(0);
+}
+
+function sendSpeakerAudio(session, base64) {
+    lastSpeakerAt = Date.now();
+    if (!micQueue.length) return session.sendAudio(base64);
+    const mixed = Buffer.from(base64, 'base64');
+    const n = Math.min(mixed.length, micQueue.length) & ~1;
+    for (let i = 0; i < n; i += 2) {
+        mixed.writeInt16LE(Math.max(-32768, Math.min(32767, mixed.readInt16LE(i) + micQueue.readInt16LE(i))), i);
+    }
+    micQueue = micQueue.subarray(n);
+    session.sendAudio(mixed.toString('base64'));
+}
+
+function sendMicAudio(session, base64) {
+    if (Date.now() - lastSpeakerAt > SPEAKER_IDLE_MS) {
+        micQueue = Buffer.alloc(0);
+        return session.sendAudio(base64);
+    }
+    micQueue = Buffer.concat([micQueue, Buffer.from(base64, 'base64')]).subarray(-MIC_QUEUE_MAX);
 }
 
 // Speech stopped: keep that utterance's audio until its transcript arrives.
@@ -1235,7 +1263,7 @@ async function startMacOSAudioCapture(sessionRef) {
             audioBuffer = audioBuffer.slice(CHUNK_SIZE);
             const monoChunk = CHANNELS === 2 ? convertStereoToMono(chunk) : chunk;
             const base64Data = monoChunk.toString('base64');
-            if (sessionRef.current) sessionRef.current.sendAudio(base64Data);
+            if (sessionRef.current) sendSpeakerAudio(sessionRef.current, base64Data);
             if (process.env.DEBUG_AUDIO) saveDebugAudio(monoChunk, 'system_audio');
         }
         const maxBufferSize = SAMPLE_RATE * BYTES_PER_SAMPLE * 1;
@@ -1300,7 +1328,7 @@ function setupGeminiIpcHandlers(sessionRef) {
         if (!listeningEnabled) return { success: false, error: 'Listening is paused' };
         if (!sessionRef.current) return { success: false, error: 'No active session' };
         try {
-            sessionRef.current.sendAudio(data);
+            sendSpeakerAudio(sessionRef.current, data);
             return { success: true };
         } catch (error) {
             return { success: false, error: error.message };
@@ -1311,7 +1339,7 @@ function setupGeminiIpcHandlers(sessionRef) {
         if (!listeningEnabled) return { success: false, error: 'Listening is paused' };
         if (!sessionRef.current) return { success: false, error: 'No active session' };
         try {
-            sessionRef.current.sendAudio(data);
+            sendMicAudio(sessionRef.current, data);
             return { success: true };
         } catch (error) {
             return { success: false, error: error.message };
@@ -1321,13 +1349,13 @@ function setupGeminiIpcHandlers(sessionRef) {
     ipcMain.handle('toggle-listening', async () => {
         listeningEnabled = !listeningEnabled;
         // Reset speech buffer when pausing so stale audio doesn't trigger a whisper call.
-        if (!listeningEnabled) clearUtterances();
+        if (!listeningEnabled) clearPendingAudio();
         return { listening: listeningEnabled };
     });
 
     ipcMain.handle('set-listening', async (event, { enabled }) => {
         listeningEnabled = !!enabled;
-        if (!listeningEnabled) clearUtterances();
+        if (!listeningEnabled) clearPendingAudio();
         return { listening: listeningEnabled };
     });
 
@@ -1382,7 +1410,7 @@ function setupGeminiIpcHandlers(sessionRef) {
 
     ipcMain.handle('close-session', async () => {
         setSessionShortcuts(false);
-        clearUtterances();
+        clearPendingAudio();
         try {
             stopMacOSAudioCapture();
             isUserClosing = true;
@@ -1522,4 +1550,6 @@ module.exports = {
     queueTranscription,
     handleRealtimeMessage,
     OpenAIRealtimeSession,
+    sendSpeakerAudio,
+    sendMicAudio,
 };

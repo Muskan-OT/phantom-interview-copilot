@@ -352,9 +352,20 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - [whisperFallback.test.js](src/utils/whisperFallback.test.js) covers it: a 12-second question, a failed transcript, and no transcript, each followed by a late transcript. Run against the old code, it fails at "no Whisper call mid-question".
     - The L12 realtime-event check in Electron gives the same results as before.
 
-- [ ] **B5. "Mic + speaker" audio mode corrupts the audio**: M
+- [x] **B5. "Mic + speaker" audio mode corrupts the audio**: M
   - **Why:** Microphone and system audio are appended chunk by chunk to the same realtime buffer ([openai.js:1109–1129](src/utils/openai.js#L1109-L1129)), interleaving two streams on one timeline. The candidate's own speech also gets answered.
   - **Done when:** Either the streams are mixed into one before sending, or they go to separate sessions so that only the other party's speech triggers answers.
+  - **Status:** Done on `dev` by mixing (`sendSpeakerAudio` and `sendMicAudio` in [openai.js](src/utils/openai.js)).
+    - While speaker audio is flowing, mic audio is added into it sample by sample, clipped to 16-bit range, so the model hears one timeline at real-time speed.
+    - With no speaker audio for 300 ms, the mic is sent on its own.
+    - This sits in the main process, so it also covers macOS, where speaker audio comes from SystemAudioDump. That part is untested here.
+    - "Mic only" no longer starts the speaker capture on Windows, Linux or macOS. It used to send both streams too.
+    - Your own speech can trigger answers in "both" mode. The question filter skips most statements; separate sessions per speaker would be a larger change.
+    - [openai.test.js](src/utils/openai.test.js) covers mixing, clipping and mic only. It fails if the mic is sent on its own again.
+    - Checked in the real app on Windows, with real loopback and microphone counted by a fake session over 3 s:
+      - speaker only: 31 chunks;
+      - mic only: 29 (61 before, with the speaker mixed in);
+      - both: 30 (59 before, two streams taking turns).
 
 - [ ] **B6. macOS: right audio channel dropped, Intel Macs unsupported**: S/M
   - **Why:** `convertStereoToMono` keeps only the left channel ([openai.js:1071](src/utils/openai.js#L1071)). `SystemAudioDump` is built for arm64 only.
@@ -465,7 +476,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - [x] The résumé parser: text and Markdown files, unsupported types, and text cleanup ([resumeParser.test.js](src/utils/resumeParser.test.js)). PDF and DOCX need sample files.
     - [x] The main-window preload: channel allowlist, no leak of the real `ipcRenderer`, and no Node use in page code ([preload.test.js](src/preload.test.js), S1).
   - **Done when:** `npm test` runs them, and every B fix lands with a test.
-  - **Status:** `npm test` runs 32 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
+  - **Status:** `npm test` runs 33 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
 
 - [ ] **T3. Electron smoke test plus a latency regression check**: M
   - **Done when:** A Playwright test using `_electron.launch` checks this flow against mocked AI providers:
