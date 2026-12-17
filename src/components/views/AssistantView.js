@@ -1,4 +1,5 @@
 import { html, css, LitElement } from '../../assets/lit-core-2.7.4.min.js';
+import { renderSafeMarkdown } from '../../utils/safeMarkdown.js';
 
 export class AssistantView extends LitElement {
     static styles = css`
@@ -136,10 +137,6 @@ export class AssistantView extends LitElement {
 
         .response-container a {
             cursor: pointer;
-        }
-
-        .response-container [data-word] {
-            display: inline-block;
         }
 
         /* ── Markdown ── */
@@ -594,51 +591,10 @@ export class AssistantView extends LitElement {
             : `Listening to your ${profileNames[this.selectedProfile] || 'session'}...`;
     }
 
+    // L5: the per-word <span> wrapping is gone. Its only effect was `display: inline-block`, and
+    // re-parsing every answer to add it cost most of each render.
     renderMarkdown(content) {
-        if (typeof window !== 'undefined' && window.marked) {
-            try {
-                window.marked.setOptions({
-                    breaks: true,
-                    gfm: true,
-                    sanitize: false,
-                });
-                let rendered = window.marked.parse(content);
-                rendered = this.wrapWordsInSpans(rendered);
-                return rendered;
-            } catch (error) {
-                console.warn('Error parsing markdown:', error);
-                return content;
-            }
-        }
-        return content;
-    }
-
-    wrapWordsInSpans(html) {
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(html, 'text/html');
-        const tagsToSkip = ['PRE'];
-
-        function wrap(node) {
-            if (node.nodeType === Node.TEXT_NODE && node.textContent.trim() && !tagsToSkip.includes(node.parentNode.tagName)) {
-                const words = node.textContent.split(/(\s+)/);
-                const frag = document.createDocumentFragment();
-                words.forEach(word => {
-                    if (word.trim()) {
-                        const span = document.createElement('span');
-                        span.setAttribute('data-word', '');
-                        span.textContent = word;
-                        frag.appendChild(span);
-                    } else {
-                        frag.appendChild(document.createTextNode(word));
-                    }
-                });
-                node.parentNode.replaceChild(frag, node);
-            } else if (node.nodeType === Node.ELEMENT_NODE && !tagsToSkip.includes(node.tagName)) {
-                Array.from(node.childNodes).forEach(wrap);
-            }
-        }
-        Array.from(doc.body.childNodes).forEach(wrap);
-        return doc.body.innerHTML;
+        return renderSafeMarkdown(content);
     }
 
     navigateToPreviousResponse() {
@@ -932,7 +888,13 @@ export class AssistantView extends LitElement {
     updated(changedProperties) {
         super.updated(changedProperties);
         if (changedProperties.has('responses') || changedProperties.has('currentResponseIndex')) {
-            this.updateResponseContent();
+            // L5: tokens can arrive faster than the screen refreshes; render the latest text once per frame.
+            if (!this._renderFrame) {
+                this._renderFrame = requestAnimationFrame(() => {
+                    this._renderFrame = null;
+                    this.updateResponseContent();
+                });
+            }
         }
 
         if (changedProperties.has('isAnalyzing')) {

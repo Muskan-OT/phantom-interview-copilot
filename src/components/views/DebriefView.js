@@ -1,5 +1,6 @@
 import { html, css, LitElement } from '../../assets/lit-core-2.7.4.min.js';
 import { unifiedPageStyles } from './sharedPageStyles.js';
+import { renderSafeMarkdown } from '../../utils/safeMarkdown.js';
 
 export class DebriefView extends LitElement {
     static styles = [
@@ -167,15 +168,7 @@ export class DebriefView extends LitElement {
     }
 
     renderMarkdown(content) {
-        if (typeof window !== 'undefined' && window.marked) {
-            try {
-                window.marked.setOptions({ breaks: true, gfm: true, sanitize: false });
-                return window.marked.parse(content);
-            } catch (e) {
-                return content;
-            }
-        }
-        return content;
+        return renderSafeMarkdown(content);
     }
 
     updated(changedProperties) {

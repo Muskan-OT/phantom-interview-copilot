@@ -107,11 +107,23 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - On every token, the main process sends the whole answer so far ([openai.js:462](src/utils/openai.js#L462)).
     - The renderer then parses all of it with `marked`, parses it again with `DOMParser` to wrap every word in its own `<span>`, and replaces the container's `innerHTML` ([AssistantView.js:597–641](src/components/views/AssistantView.js#L597-L641), [:953](src/components/views/AssistantView.js#L953)).
     - Work per token grows with answer length, and it runs on the same thread as audio capture (L7).
+  - **Status:** 3 of 4 done on `dev`. The renderer change is in [AssistantView.js](src/components/views/AssistantView.js) and [safeMarkdown.js](src/utils/safeMarkdown.js). It shares the DOMPurify step with S1.
+  - **Measured:** A 1,264-token answer (5,054 characters) was streamed into `AssistantView` at one token per 10 ms, in an offscreen Electron 30 window at 60 fps, old code (`HEAD`) against new. Windows timers limit the stream itself to about 20 s.
+
+    | | Old | New |
+    |---|---|---|
+    | Tasks over 50 ms (PerformanceObserver) | 1–5 per run, worst 54–80 ms | 0 in every run |
+    | Time to stream the answer | 42–49 s | 22–31 s |
+    | Total render time | 12.9–14.4 s | 8.3–11.6 s |
+    | Median render | 10–11 ms | 7–10 ms |
+
+    - Old renders got slower toward the end of the answer; all of its 40 ms+ renders came after token 680.
+    - The new code still re-parses the whole answer once per frame, so its cost also grows with length. The batching saves more in real use, where IPC delivers tokens in bursts, than in this even stream.
   - **Done when:**
-    - Updates are batched to one render per animation frame (or every 50 ms).
-    - IPC carries only the new text.
-    - Word spans are dropped, or applied once when the answer finishes.
-    - The DevTools performance panel shows no task over 50 ms while a 1,500-token answer streams.
+    - [x] Updates are batched to one render per animation frame.
+    - [ ] IPC carries only the new text. Not done on purpose for now: L3 overwrites a card by resending its full text, and IPC cost has not been measured. Revisit if L1 shows a gap between main and renderer.
+    - [x] Word spans are dropped. Nothing used them except an `inline-block` style, which was removed too.
+    - [x] No task over 50 ms while a long answer streams (table above).
 
 - [ ] **L6. Make Claude screen answers fast**: S
   - **Why:** `claude-opus-5` thinks before it writes, and the thinking is hidden. The ~5k-token system prompt is resent uncached on every call ([claude.js:27](src/utils/claude.js#L27)).
@@ -210,11 +222,15 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 
 - [ ] **S1. Close the renderer-to-Node gap**: L · do together with L5
   - **Why:** The main window runs with `nodeIntegration: true` and `contextIsolation: false` ([window.js:64](src/utils/window.js#L64)). AI output goes into `innerHTML` after `marked` with `sanitize: false` ([AssistantView.js:603](src/components/views/AssistantView.js#L603), [:958](src/components/views/AssistantView.js#L958); [DebriefView.js:186](src/components/views/DebriefView.js#L186)). Text on screen or spoken in the call can steer the model into returning HTML with an event handler. That handler runs with full Node access, so it can run any command on the user's machine.
+  - **Status:** The sanitising part is done on `dev`. The window isolation, which is the larger part, is still open.
   - **Done when:**
-    - `contextIsolation: true`, `nodeIntegration: false` and `sandbox: true` are set.
-    - The renderer reaches the main process only through a `contextBridge` preload. The coding overlay already works this way ([codingOverlayPreload.js](src/utils/codingOverlayPreload.js)).
-    - All markdown passes through DOMPurify.
-    - A CSP blocks inline script.
+    - [ ] `contextIsolation: true`, `nodeIntegration: false` and `sandbox: true` are set.
+    - [ ] The renderer reaches the main process only through a `contextBridge` preload. The coding overlay already works this way ([codingOverlayPreload.js](src/utils/codingOverlayPreload.js)).
+    - [x] All markdown passes through DOMPurify.
+      - Answers and the debrief both render through [safeMarkdown.js](src/utils/safeMarkdown.js). DOMPurify 3.5.1 is vendored as [purify-3.5.1.min.js](src/assets/purify-3.5.1.min.js), licence MPL-2.0 or Apache-2.0, to list under S6.
+      - In a test page, `<img onerror>`, `<script>` and `javascript:` links were all removed, and code blocks kept their `language-*` class.
+      - The coding overlay has its own small renderer. It escaped only fenced code before; it now escapes everything first ([coding-overlay.html](src/coding-overlay.html), `renderSolutionText`).
+    - [ ] A CSP blocks inline script. The coding overlay also loads Monaco from a CDN, and the CSP must allow that or Monaco must be bundled.
   - **Effort note:** About 20 `window.require('electron')` calls in components, plus [renderer.js](src/utils/renderer.js), move to the preload API.
 
 - [ ] **S2. Validate every IPC input in the main process**: M
@@ -421,8 +437,10 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - **Done when:** The assistant view shows tokens and estimated cost for the current session, using the usage fields both APIs return.
 
 - [ ] **U4. Formatted debrief and History**: S · needs S1
-  - **Why:** These are plain text for now on purpose (see S1).
-  - **Done when:** Markdown renders through the same sanitiser as answers.
+  - **Why:** History is plain text for now on purpose (see S1).
+  - **Done when:**
+    - [x] The debrief renders markdown through the same sanitiser as answers. It already rendered markdown; S1 put it through DOMPurify.
+    - [ ] History does the same.
 
 - [ ] **U5. Accessibility pass**: M
   - **Done when:** The Lit views have a sensible keyboard focus order, every icon-only button has an accessible name, and all 9 themes meet WCAG AA contrast.

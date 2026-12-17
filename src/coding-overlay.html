@@ -369,9 +369,9 @@
 
     // Render simple markdown-like content into HTML
     function renderSolutionText(text) {
-        // Convert fenced code blocks
-        let html = text
-            .replace(/```[\w]*\n?([\s\S]*?)```/g, (_, code) => `<pre>${escapeHtml(code.trim())}</pre>`)
+        // S1: escape everything first so model output cannot inject markup; the replacements only add known tags.
+        let html = escapeHtml(text)
+            .replace(/```[\w]*\n?([\s\S]*?)```/g, (_, code) => `<pre>${code.trim()}</pre>`)
             .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
             .replace(/`([^`]+)`/g, '<code style="background:#191919;padding:1px 5px;border-radius:3px;font-family:monospace;font-size:12px">$1</code>')
             .replace(/\n/g, '<br>');
