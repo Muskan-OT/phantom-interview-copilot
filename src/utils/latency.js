@@ -4,7 +4,7 @@
 const STEPS = {
     // speechStopped is where speech ended in the audio itself; vadEvent is when the server's
     // speech_stopped event reached us, so the gap between them is the silence wait plus network.
-    voice: ['speechStopped', 'vadEvent', 'transcript', 'debounce', 'sent', 'firstByte', 'firstToken', 'firstRender', 'lastToken'],
+    voice: ['speechStopped', 'vadEvent', 'transcript', 'sent', 'firstByte', 'firstToken', 'firstRender', 'lastToken'],
     screen: ['keyPress', 'frameCaptured', 'imageEncoded', 'sent', 'firstByte', 'firstToken', 'firstRender', 'lastToken'],
 };
 const RENDERER_STEPS = ['frameCaptured', 'imageEncoded', 'firstRender'];
@@ -78,7 +78,7 @@ function formatTrace(t) {
     const t0 = t[present[0]];
     const steps = present.map(s => `${s}=+${t[s] - t0}`).join(' ');
     const tokens = t.usage ? ` in=${t.usage.input ?? '?'} cached=${t.usage.cached ?? 0}` : '';
-    const status = t.ok ? t.provider || 'ok' : 'FAILED';
+    const status = t.ok ? t.provider || 'ok' : t.aborted ? 'REPLACED' : 'FAILED';
     const extra = t.kind === 'voice' ? ` fragments=${t.fragments}` : '';
     return `[latency] ${t.kind} ${status}${t.fallback ? ' (fallback)' : ''}${tokens}${extra} | ${steps}`;
 }

@@ -581,7 +581,8 @@ async function sendScreenshotForAnalysis(base64data) {
 
     if (result.success) {
         console.log(`Image response completed from ${result.model}`);
-    } else {
+    } else if (!result.aborted) {
+        // an aborted answer was replaced by a newer question, which is not an error
         console.error('Failed to get image response:', result.error);
         phantom.addNewResponse(`Error: ${result.error}`);
     }
@@ -687,7 +688,7 @@ async function captureManualScreenshot(imageQuality = null) {
                 if (result.success) {
                     console.log(`Image response completed from ${result.model}`);
                     // Response already displayed via streaming events (new-response/update-response)
-                } else {
+                } else if (!result.aborted) {
                     console.error('Failed to get image response:', result.error);
                     phantom.addNewResponse(`Error: ${result.error}`);
                 }

@@ -24,7 +24,7 @@ function getClient(apiKey) {
 // Streams an answer for a screenshot, or for a plain text/voice question when used as the
 // OpenAI fallback (imageBase64 omitted). `onText(fullTextSoFar, isFirst)` fires on every text
 // delta so the renderer can update the response live.
-async function streamClaudeScreenAnswer({ apiKey, systemPrompt, history, prompt, imageBase64, onText, onConnect }) {
+async function streamClaudeScreenAnswer({ apiKey, systemPrompt, history, prompt, imageBase64, signal, onText, onConnect }) {
     const client = getClient(apiKey);
 
     // The Messages API requires the conversation to start with a user turn.
@@ -54,7 +54,7 @@ async function streamClaudeScreenAnswer({ apiKey, systemPrompt, history, prompt,
             },
         ],
         messages: [...priorTurns.map(m => ({ role: m.role, content: m.content })), { role: 'user', content: userContent }],
-    });
+    }, { signal });
 
     if (onConnect) stream.on('connect', onConnect); // response headers received
 

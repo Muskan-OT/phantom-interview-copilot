@@ -13,6 +13,8 @@ test('formatTrace offsets steps from the first one and skips missing steps', () 
     const line = formatTrace({ kind: 'screen', ok: true, provider: 'Claude', frameCaptured: 1000, imageEncoded: 1040, sent: 1050, lastToken: 4000 });
     assert.match(line, /screen Claude \| frameCaptured=\+0 imageEncoded=\+40 sent=\+50 lastToken=\+3000$/);
     assert.doesNotMatch(line, /NaN|undefined/);
+    assert.match(formatTrace({ kind: 'voice', ok: false, aborted: true, fragments: 1, sent: 0 }), /voice REPLACED fragments=1/);
+    assert.match(formatTrace({ kind: 'voice', ok: false, fragments: 1, sent: 0 }), /voice FAILED/);
 });
 
 test('formatSummary reports headline and step gaps, with n when some traces lack a step', () => {

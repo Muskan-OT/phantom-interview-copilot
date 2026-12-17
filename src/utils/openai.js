@@ -33,12 +33,14 @@ let currentLanguage = 'en-US';
 // Chat answer state (history sent to the answer model for context)
 let chatHistory = [];
 
-// Debounce buffer so fragmented transcriptions are merged into one question
-// before we answer, instead of replying to every half-sentence.
+// L3: each transcript fragment is answered at once. A fragment that arrives within the merge window
+// extends the question, and the merged question replaces the answer already under way.
 let pendingQuestion = '';
+let pendingFragments = 0;
 let pendingTimer = null;
-const QUESTION_DEBOUNCE_MS = 1100;
-let isAnswering = false;
+const MERGE_WINDOW_MS = 1100; // the old debounce, so the same fragments get merged as before
+// B3: the answer being written now, as { controller, isScreen, done }. A newer question aborts it.
+let currentAnswer = null;
 
 // Feature 5: Answer length control
 let currentAnswerLength = 'full'; // 'quick' | 'full' | 'verbose'
@@ -393,9 +395,29 @@ async function readChatStream(body, onText) {
     return { text, usage };
 }
 
-// Streams a Chat Completions answer to the renderer. `imageBase64` is optional
-// (jpeg base64) for screenshot questions.
+// B3: a newer question replaces the answer being written instead of being dropped. The one exception:
+// a voice question waits for a screen answer, because the user asked for that one with the key press.
 async function generateAnswer(questionText, imageBase64 = null, imagePrompt = null, trace = null) {
+    const isScreen = !!imageBase64;
+    while (currentAnswer && currentAnswer.isScreen && !isScreen) await currentAnswer.done.catch(() => {});
+    const previous = currentAnswer;
+    if (previous) previous.controller.abort();
+
+    // shownText: this answer has put text on screen. reuseCard: the answer it replaces had, so a revision
+    // of that question (L3) overwrites its card instead of adding a second one.
+    const mine = { controller: new AbortController(), isScreen, shownText: false, reuseCard: !!(previous && previous.shownText) };
+    mine.done = answerQuestion(questionText, imageBase64, imagePrompt, trace, mine).finally(() => {
+        if (currentAnswer === mine) currentAnswer = null;
+    });
+    currentAnswer = mine;
+    return mine.done;
+}
+
+// Streams a Chat Completions answer to the renderer. `imageBase64` is optional
+// (jpeg base64) for screenshot questions. `answer` is its entry from generateAnswer; its signal
+// aborts it when a newer question arrives.
+async function answerQuestion(questionText, imageBase64, imagePrompt, trace, answer) {
+    const signal = answer.controller.signal;
     const apiKey = getApiKey();
     const claudeApiKey = getClaudeApiKey();
 
@@ -431,11 +453,6 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
         // keep existing value
     }
 
-    if (isAnswering) {
-        console.log('Already answering, skipping overlapping request');
-        return { success: false, error: 'Already answering' };
-    }
-    isAnswering = true;
     latency.begin(trace);
 
     // Feature 3: If the coding overlay is already open, send the question to it.
@@ -449,6 +466,7 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
 
     // Build the user message (text and/or image).
     let userContent;
+    let revises = false;
     if (imageBase64) {
         userContent = [
             { type: 'text', text: imagePrompt || questionText || 'Help me with what is on this screen. Give the complete answer.' },
@@ -457,8 +475,21 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
         chatHistory.push({ role: 'user', content: imagePrompt || questionText || '[screenshot]' });
     } else {
         userContent = questionText;
+        // L3: the previous question was never answered and this one extends it, so replace it.
+        const last = chatHistory[chatHistory.length - 1];
+        revises = !!last && last.role === 'user' && questionText.startsWith(last.content);
+        if (revises) chatHistory.pop();
         chatHistory.push({ role: 'user', content: questionText });
     }
+
+    // Sends streamed text; the first send opens a new card, except for a revision of a question whose
+    // replaced answer already showed text, which overwrites that card.
+    const showText = (text, isFirst) => {
+        if (signal.aborted) return;
+        if (isFirst) latency.stamp(trace, 'firstToken');
+        sendToRenderer(isFirst && !(revises && answer.reuseCard) ? 'new-response' : 'update-response', text);
+        answer.shownText = true;
+    };
 
     // Keep context bounded.
     if (chatHistory.length > 30) chatHistory = chatHistory.slice(-30);
@@ -488,11 +519,9 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
                 history: imageBase64 ? [] : chatHistory.slice(0, -1), // screenshots are standalone — see the note above messagesForApi
                 prompt: imagePrompt || questionText || 'Help me with what is on this screen. Give the complete answer.',
                 imageBase64,
+                signal,
                 onConnect: () => latency.stamp(trace, 'firstByte'),
-                onText: (text, isFirst) => {
-                    if (isFirst) latency.stamp(trace, 'firstToken');
-                    sendToRenderer(isFirst ? 'new-response' : 'update-response', text);
-                },
+                onText: showText,
             });
         } catch (error) {
             throw new Error(describeClaudeError(error));
@@ -506,6 +535,7 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
         // after ~4 s idle, so a question after a pause paid ~350-400 ms for a new handshake (measured).
         const response = await net.fetch('https://api.openai.com/v1/chat/completions', {
             method: 'POST',
+            signal,
             headers: {
                 Authorization: `Bearer ${apiKey}`,
                 'Content-Type': 'application/json',
@@ -527,10 +557,7 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
         }
         latency.stamp(trace, 'firstByte');
 
-        const { text, usage } = await readChatStream(response.body, (soFar, isFirst) => {
-            if (isFirst) latency.stamp(trace, 'firstToken');
-            sendToRenderer(isFirst ? 'new-response' : 'update-response', soFar);
-        });
+        const { text, usage } = await readChatStream(response.body, showText);
         return {
             text,
             model: ANSWER_MODEL,
@@ -573,6 +600,7 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
                 lastError = null;
                 break;
             } catch (error) {
+                if (signal.aborted) return replaced(trace); // cut off by a newer question: no fallback, no error
                 console.error(`${attempt.name} answer error:`, error);
                 lastError = error.message;
             }
@@ -580,7 +608,6 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
 
         if (lastError) {
             sendToRenderer('update-status', `Error: ${lastError}`);
-            isAnswering = false;
             latency.finish(trace, false);
             return { success: false, error: lastError };
         }
@@ -604,16 +631,23 @@ async function generateAnswer(questionText, imageBase64 = null, imagePrompt = nu
 
         console.log('Answer completed');
         sendToRenderer('update-status', 'Listening...');
-        isAnswering = false;
         latency.finish(trace, true);
         return { success: true, text: fullText, model: answerModel };
     } catch (error) {
+        if (signal.aborted) return replaced(trace);
         console.error('Error generating answer:', error);
         sendToRenderer('update-status', 'Error: ' + error.message);
-        isAnswering = false;
         latency.finish(trace, false);
         return { success: false, error: error.message };
     }
+}
+
+// The answer was cut off by a newer question. The partial text stays on screen; nothing is saved.
+function replaced(trace) {
+    console.log('Answer replaced by a newer question');
+    if (trace) trace.aborted = true;
+    latency.finish(trace, false);
+    return { success: false, aborted: true, error: 'Replaced by a newer question' };
 }
 
 // Feature 6: Session debrief generation
@@ -947,8 +981,8 @@ async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'int
 
 function handleRealtimeMessage(message, session) {
     switch (message.type) {
-        // What the interviewer said (input audio transcription). Feed it to the
-        // debounce queue so fragments merge into a full question before we answer.
+        // What the interviewer said (input audio transcription). queueTranscription answers it
+        // at once and merges it with a fragment heard just before (L3).
         case 'conversation.item.input_audio_transcription.completed': {
             const text = (message.transcript || '').trim();
             if (text) {
@@ -1031,18 +1065,18 @@ function queueTranscription(text) {
     }
 
     latency.mark('voice', { ...lastSpeechStop, transcript: Date.now() });
+    const trace = latency.take('voice');
     pendingQuestion = pendingQuestion ? `${pendingQuestion} ${text}` : text;
-    sendToRenderer('update-status', 'Hearing question...');
+    pendingFragments++;
+    if (trace) trace.fragments = pendingFragments;
 
     if (pendingTimer) clearTimeout(pendingTimer);
     pendingTimer = setTimeout(() => {
-        latency.mark('voice', { debounce: Date.now() });
-        const trace = latency.take('voice');
-        const question = pendingQuestion.trim();
         pendingQuestion = '';
+        pendingFragments = 0;
         pendingTimer = null;
-        if (question) generateAnswer(question, null, null, trace);
-    }, QUESTION_DEBOUNCE_MS);
+    }, MERGE_WINDOW_MS);
+    generateAnswer(pendingQuestion.trim(), null, null, trace);
 }
 
 async function attemptReconnect() {
@@ -1425,4 +1459,5 @@ module.exports = {
     isAddressedToCandidate,
     isMeaningfulTranscript,
     readChatStream,
+    queueTranscription,
 };
