@@ -14,13 +14,14 @@ export class MainView extends LitElement {
             display: flex;
             flex-direction: column;
             align-items: center;
-            justify-content: center;
-            padding: var(--space-xl) var(--space-lg);
+            justify-content: safe center;
         }
 
+        /* Padding sits here, not on :host: the app's reset (* { padding: 0 }) outranks a :host rule. */
         .form-wrapper {
             width: 100%;
-            max-width: 380px;
+            max-width: calc(380px + 2 * var(--space-md));
+            padding: var(--space-lg) var(--space-md);
             display: flex;
             flex-direction: column;
             gap: var(--space-md);

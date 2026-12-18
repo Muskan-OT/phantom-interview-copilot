@@ -290,7 +290,7 @@ export class AICustomizeView extends LitElement {
                                 <input
                                     type="text"
                                     class="control full-width"
-                                    style="width:100%;flex:1"
+                                    style="flex:1 1 180px"
                                     placeholder="e.g. Senior Software Engineer"
                                     .value=${intake.role}
                                     @input=${e => this._saveIntakeField('role', e.target.value)}
@@ -303,7 +303,7 @@ export class AICustomizeView extends LitElement {
                                 <input
                                     type="text"
                                     class="control full-width"
-                                    style="width:100%;flex:1"
+                                    style="flex:1 1 180px"
                                     placeholder="e.g. Google, Meta, Stripe..."
                                     .value=${intake.company}
                                     @input=${e => this._saveIntakeField('company', e.target.value)}
@@ -316,7 +316,7 @@ export class AICustomizeView extends LitElement {
                                 <input
                                     type="text"
                                     class="control full-width"
-                                    style="width:100%;flex:1"
+                                    style="flex:1 1 180px"
                                     placeholder="e.g. React, Node.js, Python, AWS, PostgreSQL"
                                     .value=${intake.techStack}
                                     @input=${e => this._saveIntakeField('techStack', e.target.value)}
@@ -337,7 +337,7 @@ export class AICustomizeView extends LitElement {
 
                             <!-- Resume / Experience Summary -->
                             <div class="form-group vertical">
-                                <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--space-sm);">
+                                <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-sm);">
                                     <label class="form-label">Resume / Experience Summary</label>
                                     <button
                                         class="control"

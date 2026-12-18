@@ -113,6 +113,8 @@ export class CustomizeView extends LitElement {
 
             .keybind-row {
                 display: flex;
+                flex-wrap: wrap;
+                gap: var(--space-xs) var(--space-sm);
                 align-items: center;
                 justify-content: space-between;
                 padding: var(--space-sm) 0;

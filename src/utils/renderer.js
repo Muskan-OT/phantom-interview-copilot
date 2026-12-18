@@ -810,6 +810,8 @@ const theme = {
         root.style.setProperty('--bg-surface', bgSurface);
         root.style.setProperty('--bg-elevated', bgElevated);
         root.style.setProperty('--bg-hover', bgHover);
+        // Solid: the menu lies over the page, and a see-through menu shows the page's text through its own.
+        root.style.setProperty('--bg-menu', `rgb(${secondary.r}, ${secondary.g}, ${secondary.b})`);
 
         // Legacy aliases
         root.style.setProperty('--header-background', bgBase);

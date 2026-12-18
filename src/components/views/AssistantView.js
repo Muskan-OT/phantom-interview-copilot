@@ -256,8 +256,11 @@ export class AssistantView extends LitElement {
             font-size: 0.85em;
         }
 
+        /* A dark panel in every theme, so it sets its own text colour: light themes' dark text was unreadable on it.
+           At 0.75 the text stays above 8:1 even over white showing through a transparent window. */
         .response-container pre {
-            background: rgba(0, 0, 0, 0.55);
+            background: rgba(0, 0, 0, 0.75);
+            color: #e6e6e6;
             border: 1px solid var(--border);
             border-radius: 6px;
             padding: 10px 14px;
@@ -386,6 +389,7 @@ export class AssistantView extends LitElement {
             display: flex;
             align-items: center;
             flex: 1;
+            min-width: 0;
             background: var(--bg-elevated);
             border: 1px solid var(--border);
             border-radius: 100px;
@@ -400,6 +404,7 @@ export class AssistantView extends LitElement {
 
         .input-bar-inner input {
             flex: 1;
+            min-width: 0;
             background: none;
             color: var(--text-primary);
             border: none;
@@ -434,6 +439,17 @@ export class AssistantView extends LitElement {
                 background var(--transition);
             flex-shrink: 0;
             overflow: hidden;
+        }
+
+        /* A narrow window keeps the icon only, so the button stays on screen. */
+        @media (max-width: 420px) {
+            .analyze-label {
+                display: none;
+            }
+
+            .analyze-btn {
+                padding: var(--space-xs) 10px;
+            }
         }
 
         .analyze-btn:hover:not(.analyzing) {
@@ -1171,7 +1187,12 @@ export class AssistantView extends LitElement {
                     </svg>
                 </button>
 
-                <button class="analyze-btn ${this.isAnalyzing ? 'analyzing' : ''}" @click=${this.handleScreenAnswer}>
+                <button
+                    class="analyze-btn ${this.isAnalyzing ? 'analyzing' : ''}"
+                    aria-label="Analyze Screen"
+                    title="Analyze Screen"
+                    @click=${this.handleScreenAnswer}
+                >
                     <canvas class="analyze-canvas"></canvas>
                     <span class="analyze-btn-content">
                         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24">
@@ -1184,7 +1205,7 @@ export class AssistantView extends LitElement {
                                 d="M13 3v7h6l-8 11v-7H5z"
                             />
                         </svg>
-                        Analyze Screen
+                        <span class="analyze-label">Analyze Screen</span>
                     </span>
                 </button>
             </div>

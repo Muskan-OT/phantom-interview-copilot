@@ -447,6 +447,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - [x] `update-keybinds` is handled twice ([index.js:307](src/index.js#L307) and `window.js`). Done: the `window.js` copy is removed. The `index.js` handler also saves the keybinds.
   - [x] ~~The update check runs twice.~~ Not a bug: `AppHeader.js` is never loaded (nothing renders `<app-header>`, and `components/index.js` is never imported), so only [PhantomApp.js:484](src/components/app/PhantomApp.js#L484) checks. `AppHeader.js` and `components/index.js` are dead code for C1. The check still reads `package.json` from `master`, so a version bump pushed to `master` shows "update available" before any release exists (R3).
   - [ ] The Exam profile is missing from the answer prompt's profile map ([answers.js:170](src/utils/answers.js#L170)). Waits for S7, which decides whether exam use stays in the product.
+  - [ ] The Feedback page shows the feedback form of the project Phantom comes from ("Cheating daddy feedback", [FeedbackView.js](src/components/views/FeedbackView.js)), so what users send goes to that project's owner. Needs the owner's own form link, or the page removed.
   - [ ] Answers are forced to English ([answers.js:191](src/utils/answers.js#L191)), while the stored `selectedLanguage` setting does nothing. Needs a decision: answer in the interview's language, or remove the setting.
   - [x] ~~The "get API key" links still point to Google AI Studio and Groq.~~ The visible links in [MainView.js:995](src/components/views/MainView.js#L995) already go to OpenAI and Anthropic. Done: the two uncalled Google and Groq handlers in `PhantomApp.js` are removed.
   - [x] Saved API keys are never checked. Done: when a key field on the start screen is left, main makes one free models lookup with it (`check-api-key`) and the field shows "Key works." or the problem in plain words, in red. The lookup cannot see an empty OpenAI balance; that still shows on the first answer. Checked in the real app with both providers stubbed: wrong keys, right keys, editing clears the result, and an empty field sends nothing. It also found that the OpenAI key was saved with any spaces pasted around it, which would fail in a session; it is now trimmed on save, like the Claude key.
@@ -662,6 +663,21 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - Keyboard: the closed sidebar no longer takes 7 Tab stops (it is `inert` until opened), and the menu button reports whether it is open. The two "Get key" links, the Ollama link, `[hide]` and the custom-instructions accordion were click-only `span`s and `div`s; they are buttons now, so Tab reaches them and Enter works. Checked by pressing Tab and Enter in the real app: the start screen goes title bar, menu, session type, OpenAI key, its link, Claude key, its link, screen analyser, Start.
     - The structural changes render pixel-identical in every view. The colour changes are the only visible difference.
   - **Not covered:** the window is 80% opaque by default, so contrast also depends on what is behind it; this was measured at full opacity. Screen-reader announcements were not tested with a real screen reader.
+
+- [x] **U6. Layout at the default window width**: S · done
+  - **Why:** The window opens 300 px wide. Screenshots of every view in the real app, at 300 and 460 px, found:
+    - The start screen had no side margin. Its padding sat on `:host`, and the app shell's reset (`* { padding: 0 }`) outranks a `:host` rule.
+    - On AI Context and Settings, selects and the Upload Résumé button ran off the right edge, with a sideways scrollbar. Role, Company and Tech stack were squeezed to about 100 px. Help text sat in a narrow column beside its select and left tall empty gaps.
+    - In the live view, the profile label was drawn over the status ("Answering…" over "Interview"). The Analyze Screen button was entirely off screen; only `+` reached it.
+    - The menu was see-through, so the page's text showed through the menu items.
+    - In light themes, code in an answer was dark text on a dark panel.
+  - **Done:**
+    - Form rows wrap: in a narrow window a control drops under its label, help text takes its own line, and no control is wider than its row ([sharedPageStyles.js](src/components/views/sharedPageStyles.js)). At 460 px the rows look as before.
+    - The start screen's padding moved to its wrapper. It is centred only while it fits, so a short window no longer cuts off its top.
+    - The live bar's profile label gives way instead of covering the status, and a long status ends in "…". Below 420 px, Analyze Screen shows only its icon, and keeps its name for screen readers.
+    - The menu uses a solid version of the theme's surface colour.
+    - The code panel sets its own light text, on a darker panel: above 8:1 even with white showing through a transparent window.
+    - Checked: screenshots of every view before and after, at 300 and 460 px, in the dark and light themes. The e2e suite passes.
 
 ---
 

@@ -74,11 +74,17 @@ export const unifiedPageStyles = css`
         gap: var(--space-sm);
     }
 
+    /* Wraps in a narrow window: the control drops under its label instead of running off the edge. */
     .form-group {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
-        gap: var(--space-md);
+        gap: var(--space-sm) var(--space-md);
+    }
+
+    .form-group > .form-help {
+        flex-basis: 100%;
     }
 
     .form-group.vertical {
@@ -104,6 +110,7 @@ export const unifiedPageStyles = css`
 
     .control {
         width: 200px;
+        max-width: 100%;
         background: var(--bg-elevated);
         color: var(--text-primary);
         border: 1px solid var(--border);

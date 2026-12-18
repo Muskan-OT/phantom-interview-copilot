@@ -177,7 +177,7 @@ export class PhantomApp extends LitElement {
             height: 100vh;
             width: var(--sidebar-width);
             min-width: var(--sidebar-width);
-            background: var(--bg-surface);
+            background: var(--bg-menu, var(--bg-surface));
             border-right: 1px solid var(--border);
             display: flex;
             flex-direction: column;
@@ -350,6 +350,7 @@ export class PhantomApp extends LitElement {
         .live-bar-left {
             display: flex;
             align-items: center;
+            flex-shrink: 0;
             -webkit-app-region: no-drag;
             z-index: 1;
         }
@@ -376,10 +377,14 @@ export class PhantomApp extends LitElement {
             height: 14px;
         }
 
+        /* In the row, not laid over it: in a narrow window it gives way instead of covering the status. */
         .live-bar-center {
-            position: absolute;
-            left: 50%;
-            transform: translateX(-50%);
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            text-align: center;
+            padding: 0 var(--space-sm);
             font-size: var(--font-size-xs);
             color: var(--text-muted);
             font-weight: var(--font-weight-medium);
@@ -391,6 +396,7 @@ export class PhantomApp extends LitElement {
             display: flex;
             align-items: center;
             gap: var(--space-md);
+            min-width: 0;
             -webkit-app-region: no-drag;
             z-index: 1;
         }
@@ -400,6 +406,11 @@ export class PhantomApp extends LitElement {
             color: var(--text-muted);
             font-family: var(--font-mono);
             white-space: nowrap;
+        }
+
+        .live-bar-status {
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         .live-bar-text.clickable {
@@ -1162,7 +1173,7 @@ export class PhantomApp extends LitElement {
                 </div>
                 <div class="live-bar-center">${profileLabels[this.selectedProfile] || 'Session'}</div>
                 <div class="live-bar-right">
-                    ${this.statusText ? html`<span class="live-bar-text">${this.statusText}</span>` : ''}
+                    ${this.statusText ? html`<span class="live-bar-text live-bar-status" title=${this.statusText}>${this.statusText}</span>` : ''}
                     <span class="live-bar-text">${this.getElapsedTime()}</span>
                     ${this._isClickThrough ? html`<span class="live-bar-text">[click through]</span>` : ''}
                     <button class="live-bar-text clickable" @click=${() => this.handleHideToggle()}>[hide]</button>
