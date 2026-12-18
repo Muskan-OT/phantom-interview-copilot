@@ -678,6 +678,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - The menu uses a solid version of the theme's surface colour.
     - The code panel sets its own light text, on a darker panel: above 8:1 even with white showing through a transparent window.
     - Checked: screenshots of every view before and after, at 300 and 460 px, in the dark and light themes. The e2e suite passes.
+    - Found by Linux CI after the padding change: a click on Start Session right after typing a key could be lost. The click takes focus from the key field, which starts the key check. Its "Checking the key..." line pushed the button 22 px down before the click ended, and the click landed above it. The centred start screen had halved the jump. Done: the check shows on the "Get … key" line, so the button no longer moves. [app.spec.js](e2e/app.spec.js) checks that leaving a key field leaves Start Session in place; it fails against the old layout.
 
 ---
 

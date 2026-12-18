@@ -246,6 +246,16 @@ export class MainView extends LitElement {
             border-color: var(--danger, #ef4444);
         }
 
+        /* The check shares the link's line. On a line of its own it appeared when the field lost focus, which a
+           click on Start Session causes, and pushed the button away before the click ended: the click was lost. */
+        .key-row {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 2px var(--space-sm);
+        }
+
         .key-check {
             font-size: var(--font-size-xs);
             color: var(--text-muted);
@@ -1073,10 +1083,10 @@ export class MainView extends LitElement {
                     @change=${e => this._checkKey('openai', e.target.value)}
                     class=${this._keyError || this._keyCheck.openai?.bad ? 'error' : ''}
                 />
-                <div class="form-hint">
+                <div class="form-hint key-row">
                     <button class="link" @click=${() => this.onExternalLink('https://platform.openai.com/api-keys')}>Get OpenAI key</button>
+                    ${this._renderKeyCheck('openai')}
                 </div>
-                ${this._renderKeyCheck('openai')}
             </div>
 
             <div class="form-group">
@@ -1089,10 +1099,10 @@ export class MainView extends LitElement {
                     @change=${e => this._checkKey('claude', e.target.value)}
                     class=${this._keyError || this._keyCheck.claude?.bad ? 'error' : ''}
                 />
-                <div class="form-hint">
+                <div class="form-hint key-row">
                     <button class="link" @click=${() => this.onExternalLink('https://console.anthropic.com/settings/keys')}>Get Claude key</button>
+                    ${this._renderKeyCheck('claude')}
                 </div>
-                ${this._renderKeyCheck('claude')}
             </div>
 
             <div class="form-group">

@@ -72,11 +72,17 @@ test.afterEach(async () => close?.());
 
 test('a session streams an answer without long frames and ends with a debrief', async () => {
     const claudeKey = page.getByPlaceholder('Optional (sk-ant-...)');
+    const startButton = page.getByRole('button', { name: /Start Session/ });
+    const startTop = () => startButton.evaluate(b => b.getBoundingClientRect().top);
     await claudeKey.fill('test-key');
+    const topBefore = await startTop();
     await claudeKey.blur();
     await expect(page.getByText('Key works.')).toBeVisible();
+    // A click on Start Session takes focus from a key field, and that starts the key check. A check line that
+    // pushed the button down before the click ended lost the click (seen on Linux CI).
+    expect(await startTop(), 'Start Session moved when the key check showed').toBe(topBefore);
 
-    await page.getByRole('button', { name: /Start Session/ }).click();
+    await startButton.click();
     const input = page.getByPlaceholder('Type a message...');
     await expect(input).toBeVisible();
 
