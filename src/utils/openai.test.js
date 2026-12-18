@@ -52,7 +52,8 @@ require.cache[macAudioPath] = {
     loaded: true,
     exports: { startMacOSAudioCapture: async onAudio => ((macOnAudio = onAudio), true), stopMacOSAudioCapture: () => {} },
 };
-const { readChatStream, sendSpeakerAudio, sendMicAudio, setupSessionIpcHandlers } = require('./openai');
+const { sendSpeakerAudio, sendMicAudio, setupSessionIpcHandlers } = require('./openai');
+const { readChatStream } = require('./openaiAnswer');
 const { isAddressedToCandidate, isMeaningfulTranscript } = require('./questionDetection');
 const { generateSessionDebrief } = require('./debrief');
 const { describeOpenAIError } = require('./openaiErrors');
