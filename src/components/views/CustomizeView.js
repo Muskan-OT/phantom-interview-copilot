@@ -633,7 +633,7 @@ export class CustomizeView extends LitElement {
                 <div class="form-grid">
                     <div class="form-group">
                         <label class="form-label">Audio Mode</label>
-                        <select class="control" .value=${this.audioMode} @change=${this.handleAudioModeSelect}>
+                        <select class="control" aria-label="Audio Mode" .value=${this.audioMode} @change=${this.handleAudioModeSelect}>
                             <option value="speaker_only">Speaker Only (Interviewer)</option>
                             <option value="mic_only">Microphone Only (Me)</option>
                             <option value="both">Both Speaker and Microphone</option>
@@ -648,7 +648,12 @@ export class CustomizeView extends LitElement {
                     }
                     <div class="form-group">
                         <label class="form-label">Image Quality</label>
-                        <select class="control" .value=${this.selectedImageQuality} @change=${this.handleImageQualitySelect}>
+                        <select
+                            class="control"
+                            aria-label="Image Quality"
+                            .value=${this.selectedImageQuality}
+                            @change=${this.handleImageQualitySelect}
+                        >
                             <option value="high">High Quality</option>
                             <option value="medium">Medium Quality</option>
                             <option value="low">Low Quality</option>
@@ -656,7 +661,7 @@ export class CustomizeView extends LitElement {
                     </div>
                     <div class="form-group">
                         <label class="form-label">Screen to Capture</label>
-                        <select class="control" .value=${this.screenDisplay} @change=${this.handleScreenDisplaySelect}>
+                        <select class="control" aria-label="Screen to Capture" .value=${this.screenDisplay} @change=${this.handleScreenDisplaySelect}>
                             <option value="auto">The screen Phantom is on</option>
                             ${this.displays.map(d => html`<option value=${d.id}>${d.label}</option>`)}
                         </select>
@@ -674,7 +679,7 @@ export class CustomizeView extends LitElement {
                 <div class="form-grid">
                     <div class="form-group">
                         <label class="form-label">Speech Language</label>
-                        <select class="control" .value=${this.selectedLanguage} @change=${this.handleLanguageSelect}>
+                        <select class="control" aria-label="Speech Language" .value=${this.selectedLanguage} @change=${this.handleLanguageSelect}>
                             ${this.getLanguages().map(language => html`<option value=${language.value}>${language.name}</option>`)}
                         </select>
                     </div>
@@ -690,7 +695,7 @@ export class CustomizeView extends LitElement {
                 <div class="form-grid">
                     <div class="form-group">
                         <label class="form-label">Theme</label>
-                        <select class="control" .value=${this.theme} @change=${this.handleThemeChange}>
+                        <select class="control" aria-label="Theme" .value=${this.theme} @change=${this.handleThemeChange}>
                             ${this.getThemes().map(theme => html`<option value=${theme.value}>${theme.name}</option>`)}
                         </select>
                     </div>
@@ -705,6 +710,7 @@ export class CustomizeView extends LitElement {
                             min="0"
                             max="1"
                             step="0.01"
+                            aria-label="Background Transparency"
                             .value=${this.backgroundTransparency}
                             @input=${this.handleBackgroundTransparencyChange}
                         />
@@ -720,6 +726,7 @@ export class CustomizeView extends LitElement {
                             min="12"
                             max="32"
                             step="1"
+                            aria-label="Response Font Size"
                             .value=${this.fontSize}
                             @input=${this.handleFontSizeChange}
                         />
@@ -742,6 +749,7 @@ export class CustomizeView extends LitElement {
                                 class="control keybind-input"
                                 .value=${this.keybinds[action.key]}
                                 data-action=${action.key}
+                                aria-label=${action.name}
                                 @keydown=${this.handleKeybindInput}
                                 @focus=${this.handleKeybindFocus}
                                 readonly
@@ -763,7 +771,12 @@ export class CustomizeView extends LitElement {
                 <div class="surface-title danger">Privacy and Data</div>
                 <div class="form-group">
                     <label class="form-label">Keep Session History</label>
-                    <select class="control" .value=${String(this.historyRetentionDays)} @change=${this.handleRetentionSelect}>
+                    <select
+                        class="control"
+                        aria-label="Keep Session History"
+                        .value=${String(this.historyRetentionDays)}
+                        @change=${this.handleRetentionSelect}
+                    >
                         <option value="0">Forever</option>
                         <option value="7">7 days</option>
                         <option value="30">30 days</option>

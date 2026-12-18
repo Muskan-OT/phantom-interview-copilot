@@ -280,13 +280,17 @@ export class MainView extends LitElement {
         }
 
         .form-hint a,
-        .form-hint span.link {
+        .form-hint .link {
+            background: none;
+            border: none;
+            padding: 0;
+            font: inherit;
             color: var(--accent);
             text-decoration: none;
             cursor: pointer;
         }
 
-        .form-hint span.link:hover {
+        .form-hint .link:hover {
             text-decoration: underline;
         }
 
@@ -569,6 +573,10 @@ export class MainView extends LitElement {
         }
 
         .help-link {
+            background: none;
+            border: none;
+            padding: 0;
+            font: inherit;
             color: var(--accent);
             cursor: pointer;
             text-decoration: none;
@@ -1077,7 +1085,7 @@ export class MainView extends LitElement {
                     class=${this._keyError || this._keyCheck.openai?.bad ? 'error' : ''}
                 />
                 <div class="form-hint">
-                    <span class="link" @click=${() => this.onExternalLink('https://platform.openai.com/api-keys')}>Get OpenAI key</span>
+                    <button class="link" @click=${() => this.onExternalLink('https://platform.openai.com/api-keys')}>Get OpenAI key</button>
                 </div>
                 ${this._renderKeyCheck('openai')}
             </div>
@@ -1093,14 +1101,14 @@ export class MainView extends LitElement {
                     class=${this._keyError || this._keyCheck.claude?.bad ? 'error' : ''}
                 />
                 <div class="form-hint">
-                    <span class="link" @click=${() => this.onExternalLink('https://console.anthropic.com/settings/keys')}>Get Claude key</span>
+                    <button class="link" @click=${() => this.onExternalLink('https://console.anthropic.com/settings/keys')}>Get Claude key</button>
                 </div>
                 ${this._renderKeyCheck('claude')}
             </div>
 
             <div class="form-group">
                 <label class="form-label">Screen Analyzer</label>
-                <select @change=${e => this._saveScreenProvider(e.target.value)}>
+                <select aria-label="Screen Analyzer" @change=${e => this._saveScreenProvider(e.target.value)}>
                     <option value="openai" ?selected=${this._screenProvider === 'openai'}>OpenAI (gpt-4.1-mini)</option>
                     <option value="claude" ?selected=${this._screenProvider === 'claude'}>Claude (Opus 5)</option>
                 </select>
@@ -1160,7 +1168,7 @@ export class MainView extends LitElement {
                     <label class="form-label">Whisper Model</label>
                     ${this.whisperDownloading ? html`<div class="whisper-spinner"></div>` : ''}
                 </div>
-                <select .value=${this._whisperModel} @change=${e => this._saveWhisperModel(e.target.value)}>
+                <select aria-label="Whisper Model" .value=${this._whisperModel} @change=${e => this._saveWhisperModel(e.target.value)}>
                     <option value="Xenova/whisper-tiny" ?selected=${this._whisperModel === 'Xenova/whisper-tiny'}>
                         Tiny (fastest, least accurate)
                     </option>
@@ -1291,7 +1299,7 @@ export class MainView extends LitElement {
                     <div class="help-section-title">Install Ollama</div>
                     <div class="help-section-text">
                         Download from
-                        <span class="help-link" @click=${() => this.onExternalLink('https://ollama.com/download')}>ollama.com/download</span> and
+                        <button class="help-link" @click=${() => this.onExternalLink('https://ollama.com/download')}>ollama.com/download</button> and
                         install it.
                     </div>
                 </div>

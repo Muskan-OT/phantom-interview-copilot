@@ -402,6 +402,10 @@ export class PhantomApp extends LitElement {
         }
 
         .live-bar-text.clickable {
+            background: none;
+            border: none;
+            padding: 0;
+            line-height: inherit;
             cursor: pointer;
             transition: color var(--transition);
         }
@@ -1049,7 +1053,7 @@ export class PhantomApp extends LitElement {
                     this._sidebarOpen = false;
                 }}
             ></div>
-            <div class="sidebar ${isOpen ? 'open' : ''}">
+            <div class="sidebar ${isOpen ? 'open' : ''}" ?inert=${!isOpen}>
                 <div class="sidebar-brand"></div>
                 <nav class="sidebar-nav">
                     ${
@@ -1147,6 +1151,7 @@ export class PhantomApp extends LitElement {
                             this._sidebarOpen = !this._sidebarOpen;
                         }}
                         title="Menu"
+                        aria-expanded=${this._sidebarOpen ? 'true' : 'false'}
                         style="-webkit-app-region:no-drag"
                     >
                         <span></span><span></span><span></span>
@@ -1157,7 +1162,7 @@ export class PhantomApp extends LitElement {
                     ${this.statusText ? html`<span class="live-bar-text">${this.statusText}</span>` : ''}
                     <span class="live-bar-text">${this.getElapsedTime()}</span>
                     ${this._isClickThrough ? html`<span class="live-bar-text">[click through]</span>` : ''}
-                    <span class="live-bar-text clickable" @click=${() => this.handleHideToggle()}>[hide]</span>
+                    <button class="live-bar-text clickable" @click=${() => this.handleHideToggle()}>[hide]</button>
                 </div>
             </div>
         `;
@@ -1196,6 +1201,7 @@ export class PhantomApp extends LitElement {
                             this._sidebarOpen = !this._sidebarOpen;
                         }}
                         title="Menu"
+                        aria-expanded=${this._sidebarOpen ? 'true' : 'false'}
                     >
                         <span></span><span></span><span></span>
                     </button>

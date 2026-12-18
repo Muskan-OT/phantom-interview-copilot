@@ -18,6 +18,12 @@ export class AICustomizeView extends LitElement {
                 width: 100%;
             }
             .accordion-header {
+                width: 100%;
+                background: none;
+                border: none;
+                color: inherit;
+                font: inherit;
+                text-align: left;
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
@@ -247,7 +253,7 @@ export class AICustomizeView extends LitElement {
                         <div class="form-grid">
                             <div class="form-group">
                                 <label class="form-label">Profile</label>
-                                <select class="control" .value=${this.selectedProfile} @change=${this._handleProfileChange}>
+                                <select class="control" aria-label="Profile" .value=${this.selectedProfile} @change=${this._handleProfileChange}>
                                     ${profiles.map(p => html`<option value=${p.value} ?selected=${this.selectedProfile === p.value}>${p.label}</option>`)}
                                 </select>
                             </div>
@@ -376,7 +382,7 @@ export class AICustomizeView extends LitElement {
                         </div>
 
                         <!-- Custom Instructions accordion -->
-                        <div class="accordion-header" @click=${this._toggleAccordion}>
+                        <button class="accordion-header" aria-expanded=${this._accordionOpen ? 'true' : 'false'} @click=${this._toggleAccordion}>
                             <span class="accordion-header-label">
                                 <svg
                                     xmlns="http://www.w3.org/2000/svg"
@@ -407,7 +413,7 @@ export class AICustomizeView extends LitElement {
                             >
                                 <path d="m6 9 6 6 6-6" />
                             </svg>
-                        </div>
+                        </button>
                         <div class="accordion-body ${this._accordionOpen ? 'open' : ''}">
                             <textarea
                                 class="control"

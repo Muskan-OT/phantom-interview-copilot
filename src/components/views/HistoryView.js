@@ -584,7 +584,7 @@ export class HistoryView extends LitElement {
         return html`
             <div class="page-title">Session Detail</div>
             <div class="detail-top">
-                <button class="back-btn" @click=${this.closeSession}>
+                <button class="back-btn" aria-label="Back to sessions" @click=${this.closeSession}>
                     <svg
                         width="20"
                         height="20"
