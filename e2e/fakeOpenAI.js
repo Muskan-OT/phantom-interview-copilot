@@ -4,7 +4,8 @@
 const { EventEmitter } = require('node:events');
 const { net } = require('electron');
 
-const fake = (globalThis.__openai = { openDelay: 0, sockets: [], requests: [], answer: 'Stand-in OpenAI answer.' });
+// expiresIn[i]: seconds until socket i's session ends, as its session.created reports (default 1 hour).
+const fake = (globalThis.__openai = { openDelay: 0, expiresIn: [], sockets: [], requests: [], answer: 'Stand-in OpenAI answer.' });
 
 class FakeSocket extends EventEmitter {
     constructor(url) {
@@ -17,7 +18,12 @@ class FakeSocket extends EventEmitter {
             if (this.readyState !== FakeSocket.CONNECTING) return;
             this.readyState = FakeSocket.OPEN;
             this.emit('open');
+            const expiresIn = fake.expiresIn[fake.sockets.indexOf(this)] ?? 3600;
+            this.serverSends({ type: 'session.created', session: { expires_at: Math.floor(Date.now() / 1000) + expiresIn } });
         }, fake.openDelay);
+    }
+    serverSends(event) {
+        this.emit('message', Buffer.from(JSON.stringify(event)));
     }
     send(data) {
         this.sent.push(JSON.parse(data));

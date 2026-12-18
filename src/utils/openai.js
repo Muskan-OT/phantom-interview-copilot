@@ -1077,6 +1077,63 @@ class OpenAIRealtimeSession {
     }
 }
 
+// L10: a realtime session lasts at most 60 minutes; session.created says when it ends. A few minutes before, a
+// second socket opens and takes over at the next pause in speech, so transcription never stops for a reconnect.
+const REALTIME_MAX_MS = 60 * 60 * 1000;
+const HANDOVER_LEAD_MS = 3 * 60 * 1000;
+const HANDOVER_FORCE_MS = 30 * 1000; // still speaking this close to the end: switch anyway
+const RETIRE_GRACE_MS = 10 * 1000; // the old socket stays open this long for transcripts still on their way
+let handover = null; // { old, connecting, next, forceTimer, retireTimer, oldClosed }
+
+function scheduleHandover(session, endsAt) {
+    clearTimeout(session.handoverTimer);
+    session.endsAt = endsAt;
+    session.handoverTimer = setTimeout(() => startHandover(session), Math.max(0, endsAt - HANDOVER_LEAD_MS - Date.now()));
+}
+
+async function startHandover(old) {
+    if (handover || !sessionParams || global.geminiSessionRef?.current !== old) return;
+    const h = (handover = { old, connecting: true });
+    const { apiKey, customPrompt, profile, language } = sessionParams;
+    h.next = await initializeOpenAISession(apiKey, customPrompt, profile, language, true);
+    h.connecting = false;
+    if (handover !== h) return h.next?.close(); // the session was ended meanwhile
+    if (!h.next) {
+        // The old socket works until it ends; then the usual reconnect takes over.
+        handover = null;
+        if (h.oldClosed) attemptReconnect();
+        return;
+    }
+    if (h.oldClosed || !speechActive) return finishHandover(h);
+    // Otherwise the old session's next speech_stopped finishes it.
+    h.forceTimer = setTimeout(() => finishHandover(h), Math.max(0, old.endsAt - HANDOVER_FORCE_MS - Date.now()));
+}
+
+function finishHandover(h) {
+    if (handover !== h || !h.next || h.retireTimer) return;
+    clearTimeout(h.forceTimer);
+    const { old, next } = h;
+    if (speechActive) {
+        // Mid-speech: the old session transcribes what it has heard, the new one hears the rest.
+        old._send({ type: 'input_audio_buffer.commit' });
+        speechActive = false;
+    }
+    old.retired = true;
+    global.geminiSessionRef.current = next;
+    sendHeldAudio(next); // audio that came while the old socket was already gone
+    h.retireTimer = setTimeout(() => {
+        old.close();
+        if (handover === h) handover = null;
+    }, RETIRE_GRACE_MS);
+}
+
+function cancelHandover() {
+    if (!handover) return;
+    clearTimeout(handover.forceTimer);
+    clearTimeout(handover.retireTimer);
+    handover = null;
+}
+
 async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'interview', language = 'en-US', isReconnect = false) {
     if (isInitializingSession) {
         console.log('Session initialization already in progress');
@@ -1140,6 +1197,7 @@ async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'int
             });
 
             sendHeldAudio(session);
+            scheduleHandover(session, Date.now() + REALTIME_MAX_MS); // until session.created says when it ends
             isInitializingSession = false;
             if (!isReconnect) sendToRenderer('session-initializing', false);
             if (!settled) {
@@ -1162,7 +1220,8 @@ async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'int
             console.error('OpenAI realtime session error:', err.message);
             // ws reports a refused upgrade as "Unexpected server response: 401".
             const status = Number(/Unexpected server response: (\d+)/.exec(err.message)?.[1]) || undefined;
-            sendToRenderer('update-status', 'Error: ' + describeOpenAIError({ status, message: err.message }));
+            // A replacement that fails to connect is not shown: the current socket still works (L10).
+            if (!handover?.connecting) sendToRenderer('update-status', 'Error: ' + describeOpenAIError({ status, message: err.message }));
             isInitializingSession = false;
             if (!isReconnect) sendToRenderer('session-initializing', false);
             if (!settled) {
@@ -1173,6 +1232,13 @@ async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'int
 
         ws.on('close', () => {
             console.log('OpenAI realtime session closed');
+            clearTimeout(session.handoverTimer);
+            // L10: a replaced session, or a replacement that closed before taking over, while the current one works.
+            const current = global.geminiSessionRef?.current;
+            if (session.retired || (current && current !== session)) {
+                if (handover?.next === session) cancelHandover();
+                return;
+            }
             if (isUserClosing) {
                 isUserClosing = false;
                 sendToRenderer('update-status', 'Session closed');
@@ -1184,6 +1250,12 @@ async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'int
                 const itemId = `closed-${Date.now()}`;
                 holdUtterance(itemId);
                 fallBackToWhisper(itemId);
+            }
+            if (handover?.old === session) {
+                // L10: closed while its replacement connects or waits for a pause: the replacement takes over now.
+                handover.oldClosed = true;
+                if (handover.next) finishHandover(handover);
+                return;
             }
             if (realtimeNonRetryable) {
                 console.log('Not reconnecting — non-retryable error:', realtimeNonRetryable);
@@ -1258,6 +1330,13 @@ function handleRealtimeMessage(message, session) {
             const now = Date.now();
             // audio_end_ms is in this session's audio timeline; our sent audio is "now" on that timeline.
             lastSpeechStop = { vadEvent: now, speechStopped: now - (session.sentAudioMs - message.audio_end_ms) };
+            if (handover?.old === session) finishHandover(handover); // L10: the pause a waiting replacement needs
+            break;
+        }
+
+        case 'session.created': {
+            // L10: when this session ends, in seconds since epoch; its replacement is timed from it.
+            if (Number.isFinite(message.session?.expires_at)) scheduleHandover(session, message.session.expires_at * 1000);
             break;
         }
 
@@ -1560,6 +1639,11 @@ function setupGeminiIpcHandlers(sessionRef) {
             isUserClosing = true;
             sessionParams = null;
             clearInterval(keepWarmTimer);
+            if (handover) {
+                handover.old.close();
+                handover.next?.close(); // one still connecting is closed when it opens
+                cancelHandover();
+            }
             if (sessionRef.current) {
                 sessionRef.current.close();
                 sessionRef.current = null;
