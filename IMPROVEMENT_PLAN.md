@@ -392,6 +392,9 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 - [ ] **B6. macOS: right audio channel dropped, Intel Macs unsupported**: S/M
   - **Why:** `convertStereoToMono` keeps only the left channel ([openai.js:1071](src/utils/openai.js#L1071)). `SystemAudioDump` is built for arm64 only.
   - **Done when:** Both channels are averaged, and the binary is built from source as a signed universal binary.
+  - **Status:** Half done on `dev`.
+    - [x] Both channels are averaged ([macAudio.js](src/utils/macAudio.js), `convertStereoToMono`). [macAudio.test.js](src/utils/macAudio.test.js) checks that sound on only the left or only the right is kept, and that full-scale samples do not overflow; it fails on the old code. Not run on a Mac.
+    - [ ] A universal `SystemAudioDump` built from source and signed. Needs a Mac, and the source (S6 asks where the binary comes from).
 
 - [x] **B7. Remaining debrief gaps**: S
   - **Why:** Only OpenAI can write a debrief ([openai.js:551](src/utils/openai.js#L551)). Sessions with only screen questions never get one ([openai.js:547](src/utils/openai.js#L547)). An API error looks the same as "nothing to analyse".

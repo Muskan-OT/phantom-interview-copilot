@@ -72,12 +72,14 @@ async function startMacOSAudioCapture(onAudio) {
     return true;
 }
 
+// B6: both channels are averaged. Keeping only the left one lost anything panned right, such as one side of a call.
 function convertStereoToMono(stereoBuffer) {
     const samples = stereoBuffer.length / 4;
     const monoBuffer = Buffer.alloc(samples * 2);
     for (let i = 0; i < samples; i++) {
-        const leftSample = stereoBuffer.readInt16LE(i * 4);
-        monoBuffer.writeInt16LE(leftSample, i * 2);
+        const left = stereoBuffer.readInt16LE(i * 4);
+        const right = stereoBuffer.readInt16LE(i * 4 + 2);
+        monoBuffer.writeInt16LE((left + right) >> 1, i * 2);
     }
     return monoBuffer;
 }
