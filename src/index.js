@@ -3,7 +3,7 @@ if (require('electron-squirrel-startup')) {
 }
 
 const { app, BrowserWindow, shell, ipcMain } = require('electron');
-const { createWindow, updateGlobalShortcuts } = require('./utils/window');
+const { createWindow, updateGlobalShortcuts, getDefaultKeybinds } = require('./utils/window');
 const { setupSessionIpcHandlers } = require('./utils/sessionIpc');
 const { sendToRenderer } = require('./utils/toRenderer');
 const { stopMacOSAudioCapture } = require('./utils/macAudio');
@@ -273,12 +273,14 @@ function setupGeneralIpcHandlers() {
         }
     });
 
+    // Known shortcuts only, each a string. One left out keeps its default: Settings has no field for every shortcut,
+    // and saving from it used to drop the kill switch until the next start.
     ipcMain.on('update-keybinds', (event, newKeybinds) => {
-        if (mainWindow) {
-            // Also save to storage
-            storage.setKeybinds(newKeybinds);
-            updateGlobalShortcuts(newKeybinds, mainWindow, sendToRenderer, liveSessionRef);
-        }
+        if (!mainWindow || !newKeybinds || typeof newKeybinds !== 'object') return;
+        const keybinds = getDefaultKeybinds();
+        for (const key of Object.keys(keybinds)) if (typeof newKeybinds[key] === 'string') keybinds[key] = newKeybinds[key];
+        storage.setKeybinds(keybinds);
+        updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, liveSessionRef);
     });
 
     // Debug logging from renderer

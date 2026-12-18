@@ -131,11 +131,13 @@ export class HelpView extends LitElement {
             nextResponse: isMac ? 'Cmd+]' : 'Ctrl+]',
             scrollUp: isMac ? 'Cmd+Shift+Up' : 'Ctrl+Shift+Up',
             scrollDown: isMac ? 'Cmd+Shift+Down' : 'Ctrl+Shift+Down',
+            emergencyErase: isMac ? 'Cmd+Shift+E' : 'Ctrl+Shift+E',
+            analyzeScreen: 'Plus',
         };
     }
 
     _formatKeybind(keybind) {
-        return keybind.split('+').map(key => html`<span class="key">${key}</span>`);
+        return (keybind || 'none').split('+').map(key => html`<span class="key">${key}</span>`);
     }
 
     _open(url) {
@@ -144,6 +146,7 @@ export class HelpView extends LitElement {
 
     render() {
         const shortcutRows = [
+            ['Analyze Screen (during a session)', this.keybinds.analyzeScreen],
             ['Move Window Up', this.keybinds.moveUp],
             ['Move Window Down', this.keybinds.moveDown],
             ['Move Window Left', this.keybinds.moveLeft],
@@ -155,6 +158,8 @@ export class HelpView extends LitElement {
             ['Next Response', this.keybinds.nextResponse],
             ['Scroll Response Up', this.keybinds.scrollUp],
             ['Scroll Response Down', this.keybinds.scrollDown],
+            ['Answer Length (in Phantom)', 'Ctrl+Shift+L'],
+            ['Emergency Erase: hide, erase everything, quit', this.keybinds.emergencyErase],
         ];
 
         return html`

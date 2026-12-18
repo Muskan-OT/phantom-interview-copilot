@@ -458,6 +458,11 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - `Ctrl+Shift+L` works, and a changed keybind is re-registered.
     - The erase removes keys and history before the quit, even with the page frozen.
   - [x] `sendToRenderer` sent to `BrowserWindow.getAllWindows()[0]`. Checked: while the coding overlay is open, that is the overlay, so answers and status went to the wrong window. Done: it now picks the window showing `index.html` ([openai.js:75](src/utils/openai.js#L75)).
+  - [x] Changing any shortcut in Settings turned the kill switch off. Settings sends only the shortcuts it lists, and Emergency Erase was not one of them. Main registered that list as it came, so `Ctrl+Shift+E` stopped working until the next start. "Reset to defaults" did the same. Done:
+    - Main fills in any shortcut a message leaves out from the defaults, and takes only known shortcuts as strings ([index.js](src/index.js), `update-keybinds`).
+    - Settings lists Emergency Erase. Help lists it too, with Analyze Screen and Answer Length.
+    - [controls.spec.js](e2e/controls.spec.js) changes a shortcut in Settings, resets them all, and sends a partial list; each step fails against the old code. It also checks that the erase removes the saved custom prompt.
+  - [x] A screen capture that gave no answer left the live view "analyzing", and from then on Analyze Screen and `+` did nothing for the rest of the session. This happens when the screen stream is not ready yet or a frame fails to encode. Done: the capture is awaited from start to send, and the state clears when it ends ([AssistantView.js](src/components/views/AssistantView.js), `handleScreenAnswer`). [controls.spec.js](e2e/controls.spec.js) presses `+` twice, also on the numeric keypad; the second press failed before.
 
 ---
 

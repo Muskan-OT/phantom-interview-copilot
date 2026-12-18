@@ -809,7 +809,13 @@ export class AssistantView extends LitElement {
         if (window.captureManualScreenshot) {
             this.isAnalyzing = true;
             this._responseCountWhenStarted = this.responses.length;
-            window.captureManualScreenshot();
+            // Normally cleared when the answer shows up. A capture that produces no answer (the screen stream not
+            // ready yet, a frame that fails to encode) must clear it too, or + stays ignored for the whole session.
+            try {
+                await window.captureManualScreenshot();
+            } finally {
+                this.isAnalyzing = false;
+            }
         }
     }
 

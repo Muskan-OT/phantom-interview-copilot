@@ -465,44 +465,26 @@ async function captureManualScreenshot(imageQuality = null) {
             qualityValue = 0.6;
     }
 
-    offscreenCanvas.toBlob(
-        async blob => {
-            if (!blob) {
-                console.error('Failed to create blob from canvas');
-                return;
-            }
+    // Awaited to the end, so the caller knows when the capture and its answer are over, whatever happened.
+    const blob = await new Promise(resolve => offscreenCanvas.toBlob(resolve, 'image/jpeg', qualityValue));
+    if (!blob) {
+        console.error('Failed to create blob from canvas');
+        return;
+    }
+    const base64data = await new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result.split(',')[1] : null);
+        reader.readAsDataURL(blob);
+    });
+    if (!base64data || base64data.length < 100) {
+        console.error('Invalid base64 data generated');
+        return;
+    }
 
-            const reader = new FileReader();
-            reader.onloadend = async () => {
-                const base64data = reader.result.split(',')[1];
-
-                if (!base64data || base64data.length < 100) {
-                    console.error('Invalid base64 data generated');
-                    return;
-                }
-
-                console.log(`Sending image: ${destW}x${destH}, ~${Math.round(base64data.length / 1024)}KB`);
-                markLatency('imageEncoded');
-
-                // Send image with prompt to HTTP API (response streams via IPC events)
-                const result = await ipcRenderer.invoke('send-image-content', {
-                    data: base64data,
-                    prompt: MANUAL_SCREENSHOT_PROMPT,
-                });
-
-                if (result.success) {
-                    console.log(`Image response completed from ${result.model}`);
-                    // Response already displayed via streaming events (new-response/update-response)
-                } else if (!result.aborted) {
-                    console.error('Failed to get image response:', result.error);
-                    phantom.addNewResponse(`Error: ${result.error}`);
-                }
-            };
-            reader.readAsDataURL(blob);
-        },
-        'image/jpeg',
-        qualityValue
-    );
+    console.log(`Sending image: ${destW}x${destH}, ~${Math.round(base64data.length / 1024)}KB`);
+    markLatency('imageEncoded');
+    // The answer streams to the page through new-response/update-response.
+    await sendScreenshotForAnalysis(base64data);
 }
 
 // Expose functions to global scope for external access

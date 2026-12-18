@@ -79,6 +79,24 @@ test('every shortcut, the window buttons and the kill switch work', async () => 
         expect(await held()).not.toContain('numadd');
     });
 
+    await test.step('changing a shortcut in Settings, or resetting them all, keeps the kill switch', async () => {
+        await page.evaluate(() => (document.querySelector('phantom-app').currentView = 'customize'));
+        const field = page.getByRole('textbox', { name: 'Toggle Click-through' });
+        await field.focus();
+        await field.press('Control+Alt+J');
+        await expect.poll(held).toEqual(expect.arrayContaining(['Ctrl+Alt+J', 'Ctrl+Shift+E']));
+        expect(await held()).not.toContain('Ctrl+M');
+        await expect(page.getByRole('textbox', { name: 'Emergency Erase' })).toHaveValue('Ctrl+Shift+E');
+
+        await page.getByRole('button', { name: 'Reset to defaults' }).click();
+        await expect.poll(held).toEqual(expect.arrayContaining(['Ctrl+M', 'Ctrl+Shift+E']));
+        expect(await held()).not.toContain('Ctrl+Alt+J');
+
+        await page.evaluate(keybinds => window.electron.ipcRenderer.send('update-keybinds', keybinds), KEYBINDS);
+        await page.evaluate(() => (document.querySelector('phantom-app').currentView = 'main'));
+        await expect(page.getByPlaceholder('Optional (sk-ant-...)')).toBeVisible();
+    });
+
     await test.step('the move shortcuts move the window', async () => {
         for (const [accelerator, axis, sign] of [
             ['Ctrl+Up', 1, -1],
@@ -159,9 +177,11 @@ test('every shortcut, the window buttons and the kill switch work', async () => 
         await expect.poll(scrollTop).toBeLessThan(down);
     });
 
-    await test.step('+ captures the screen and sends it for an answer', async () => {
+    await test.step('+ and numpad + capture the screen and send it for an answer', async () => {
         await press('Plus');
         await expect.poll(() => app.evaluate(() => globalThis.__images)).toBe(1);
+        await press('numadd');
+        await expect.poll(() => app.evaluate(() => globalThis.__images)).toBe(2);
     });
 
     await test.step('the [hide] button hides the window', async () => {
@@ -210,8 +230,8 @@ test('every shortcut, the window buttons and the kill switch work', async () => 
         await expect.poll(overlayOpen).toBe(false);
     });
 
-    await test.step('a changed keybind is registered in place of the old one', async () => {
-        await page.evaluate(keybinds => window.electron.ipcRenderer.send('update-keybinds', keybinds), { ...KEYBINDS, nextStep: 'Ctrl+Alt+K' });
+    await test.step('a changed keybind is registered in place of the old one, and shortcuts left out keep their defaults', async () => {
+        await page.evaluate(() => window.electron.ipcRenderer.send('update-keybinds', { nextStep: 'Ctrl+Alt+K' }));
         await expect.poll(held).toEqual(expect.arrayContaining(['Ctrl+Alt+K', 'Ctrl+Shift+E', 'Plus']));
         expect(await held()).not.toContain('Ctrl+Enter');
     });
@@ -240,6 +260,9 @@ test('every shortcut, the window buttons and the kill switch work', async () => 
     await test.step('the kill switch hides the window, erases keys and history, then quits, even with the page frozen', async () => {
         await app.evaluate(({ app: electronApp }) => (electronApp.quit = globalThis.__realQuit));
         const history = path.join(configDir, 'history', '1765000000000.json');
+        const preferences = path.join(configDir, 'preferences.json');
+        await page.evaluate(() => window.phantom.storage.updatePreference('customPrompt', 'MY-CV: ten years of secret projects'));
+        expect(fs.readFileSync(preferences, 'utf8')).toContain('MY-CV');
         fs.writeFileSync(path.join(configDir, 'credentials.json'), JSON.stringify({ apiKey: 'test-openai-key', claudeApiKey: 'test-claude-key' }));
         fs.writeFileSync(history, JSON.stringify({ sessionId: '1765000000000', conversationHistory: [{ transcription: 'secret' }] }));
         expect(await page.evaluate(() => window.phantom.storage.getApiKey())).toBe('test-openai-key'); // moves the keys into credentials.enc where available (S3)
@@ -265,5 +288,6 @@ test('every shortcut, the window buttons and the kill switch work', async () => 
         for (const file of ['credentials.json', 'credentials.enc', path.join('history', '1765000000000.json')]) {
             expect(fs.existsSync(path.join(configDir, file)), `${file} left after the kill switch`).toBe(false);
         }
+        expect(fs.existsSync(preferences) ? fs.readFileSync(preferences, 'utf8') : '', 'the CV is erased too').not.toContain('MY-CV');
     });
 });
