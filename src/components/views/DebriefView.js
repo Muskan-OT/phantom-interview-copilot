@@ -136,7 +136,7 @@ export class DebriefView extends LitElement {
             .btn.primary {
                 background: var(--accent);
                 border-color: var(--accent);
-                color: #fff;
+                color: var(--btn-primary-text);
             }
 
             .btn.primary:hover {

@@ -562,8 +562,16 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - [x] History does the same.
   - **Status:** In History ([HistoryView.js](src/components/views/HistoryView.js)), answers, screen answers and the debrief go through `renderSafeMarkdown`, the same as live answers. The interviewer's words stay plain text. Checked in the real app with a saved session: bold text, lists, code blocks and headings render; an `onerror` image handler, a `<script>` and a `javascript:` link were stripped and none of them ran.
 
-- [ ] **U5. Accessibility pass**: M
+- [x] **U5. Accessibility pass**: M · done
   - **Done when:** The Lit views have a sensible keyboard focus order, every icon-only button has an accessible name, and all 9 themes meet WCAG AA contrast.
+  - **How it was checked:** axe-core (WCAG 2 A and AA rules) ran in the real app on 10 views (start, AI customization, settings, feedback, help, history list and session, live answers, debrief, onboarding) in each of the 9 themes, with the window background opaque. The first run found 105 elements with low contrast, 22 form controls without a label, one unnamed button and no page language. The last run found none.
+  - **What changed:**
+    - Contrast: each theme's secondary and muted text colours were raised to at least 4.5:1 on every surface shade the theme derives (the background and its three lighter or darker steps). A visible step between body, secondary and muted text is kept. Solarized's body text and sepia's body text moved too. Message timestamps in History were drawn at half opacity; they now use 0.85, and full opacity on the user's bubble.
+    - Four controls drew hard-coded white text on the accent colour, which is white in the default dark theme. The selected session type on the start screen and the active answer-length button showed no label at all. They now use the theme's button text colour.
+    - Every select, slider and shortcut field has a label, the History back arrow is named, and both pages declare English.
+    - Keyboard: the closed sidebar no longer takes 7 Tab stops (it is `inert` until opened), and the menu button reports whether it is open. The two "Get key" links, the Ollama link, `[hide]` and the custom-instructions accordion were click-only `span`s and `div`s; they are buttons now, so Tab reaches them and Enter works. Checked by pressing Tab and Enter in the real app: the start screen goes title bar, menu, session type, OpenAI key, its link, Claude key, its link, screen analyser, Start.
+    - The structural changes render pixel-identical in every view. The colour changes are the only visible difference.
+  - **Not covered:** the window is 80% opaque by default, so contrast also depends on what is behind it; this was measured at full opacity. Screen-reader announcements were not tested with a real screen reader.
 
 ---
 

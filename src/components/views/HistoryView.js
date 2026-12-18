@@ -241,7 +241,7 @@ export class HistoryView extends LitElement {
             .message-meta {
                 font-size: 10px;
                 margin-top: 4px;
-                opacity: 0.5;
+                opacity: 0.85; /* U5: lowest that keeps AA contrast in every theme */
             }
 
             .message-row.user .message {
@@ -252,6 +252,7 @@ export class HistoryView extends LitElement {
 
             .message-row.user .message-meta {
                 text-align: right;
+                opacity: 1; /* the accent bubble has no contrast to spare in some themes */
             }
 
             .message-row.ai .message {

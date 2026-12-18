@@ -493,7 +493,7 @@ export class AssistantView extends LitElement {
 
         .length-btn.active {
             background: var(--accent);
-            color: #fff;
+            color: var(--btn-primary-text);
             border-color: transparent;
         }
 

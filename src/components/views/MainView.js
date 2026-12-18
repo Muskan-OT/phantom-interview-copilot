@@ -437,7 +437,7 @@ export class MainView extends LitElement {
         .profile-chip.active {
             background: var(--accent);
             border-color: var(--accent);
-            color: #fff;
+            color: var(--btn-primary-text);
         }
 
         /* ── Mode switch links ── */
