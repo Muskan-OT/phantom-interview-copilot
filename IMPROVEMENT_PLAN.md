@@ -173,12 +173,15 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - **Done when:**
     - [x] Connecting and capture setup run in parallel. Done on `dev`: Start sends the live-session request and moves on, so capture starts and the live view opens at once. The bar says "Connecting..." until the socket is open, then "Live". Typed and screen questions are answered while it connects: they do not use the socket.
       - Main still sets up the session (profile, CV, history, cost) before it handles any later message, so a question asked at once lands in the new session.
-      - Audio captured before the socket opens is dropped, as before. Before, none was captured in that time at all.
+      - Audio captured before the socket opens is held and sent once it opens (see the next point), so a question asked in the first seconds is heard.
       - New case: the session can now be ended while it connects. The socket that opens afterwards is closed at once instead of staying open.
       - Checked by [start.spec.js](e2e/start.spec.js), with a stand-in for OpenAI's socket and API ([fakeOpenAI.js](e2e/fakeOpenAI.js)) that opens after 4 s. The test checks that the live view shows, and a typed question is answered, while the socket is connecting, and that a session ended meanwhile leaves no socket open. All three checks failed on the old code, and the last one fails without the new close.
       - How much time this saves depends on how long the socket takes to open in real use, which is not measured yet (L1).
       - Found, not changed: when the first connection fails, main shows the reason (for example a rejected key) and the page then replaces it with "error". The reconnect attempts that follow replace both, so it shows only briefly.
     - [ ] The session is replaced before it reaches its limit, with overlap, so there is no gap in transcription.
+      - Partly done on `dev`: audio is no longer lost in a gap. While live listening connects or reconnects, main holds the audio (up to the last 15 s) and sends it, in order, right after the new socket's settings ([openai.js](src/utils/openai.js), `holdAudio`). Before, everything sent during the 2 s reconnect wait and the new handshake was dropped. Audio from an ended session is not held.
+      - [start.spec.js](e2e/start.spec.js) sends tagged audio while the first socket connects, then drops the socket from the server side and sends more while the app reconnects. Each tagged chunk arrives on the socket that opens next. It fails if audio is dropped while the socket is down, or while it first connects.
+      - Still open: the transcript of that audio comes a few seconds late, after the reconnect. Speech cut by the drop is transcribed in two parts, the first by Whisper (B4). Replacing the session before its limit, with overlap, would avoid both.
 
 - [ ] **L11. Choose models on measured speed and quality**: M · needs T1
   - **Why:** The model is the largest single part of time to first token. Different question types need different amounts of model: a multiple-choice question needs only a letter.

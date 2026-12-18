@@ -928,6 +928,29 @@ function clearPendingAudio() {
     speechAudioBuffer = [];
     speechActive = false;
     micQueue = Buffer.alloc(0);
+    heldAudio = [];
+    heldAudioBytes = 0;
+}
+
+// L10: audio that arrives while live listening connects or reconnects is held, up to the last 15 s, and sent once
+// a socket is open, so a question asked in that gap is still heard.
+const HELD_AUDIO_MAX_BYTES = 48 * 15000; // PCM16 mono at 24 kHz is 48 bytes per ms
+let heldAudio = [];
+let heldAudioBytes = 0;
+const heldAudioSink = { sendAudio: holdAudio };
+
+function holdAudio(base64) {
+    if (!sessionParams) return; // no live session wanted: the session was ended
+    heldAudio.push(base64);
+    heldAudioBytes += Buffer.byteLength(base64, 'base64');
+    while (heldAudioBytes > HELD_AUDIO_MAX_BYTES) heldAudioBytes -= Buffer.byteLength(heldAudio.shift(), 'base64');
+}
+
+function sendHeldAudio(session) {
+    const held = heldAudio;
+    heldAudio = [];
+    heldAudioBytes = 0;
+    for (const base64 of held) session.sendAudio(base64);
 }
 
 function sendSpeakerAudio(session, base64) {
@@ -1034,12 +1057,13 @@ class OpenAIRealtimeSession {
     }
 
     sendAudio(base64Pcm16) {
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return holdAudio(base64Pcm16);
         // Feature 4: Buffer audio when speech is active for Whisper fallback
         if (speechActive) {
             speechAudioBuffer.push(base64Pcm16);
         }
         // PCM16 mono at 24 kHz is 48 bytes per ms.
-        if (this.ws && this.ws.readyState === WebSocket.OPEN) this.sentAudioMs += Buffer.byteLength(base64Pcm16, 'base64') / 48;
+        this.sentAudioMs += Buffer.byteLength(base64Pcm16, 'base64') / 48;
         this._send({ type: 'input_audio_buffer.append', audio: base64Pcm16 });
     }
 
@@ -1115,6 +1139,7 @@ async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'int
                 },
             });
 
+            sendHeldAudio(session);
             isInitializingSession = false;
             if (!isReconnect) sendToRenderer('session-initializing', false);
             if (!settled) {
@@ -1445,9 +1470,10 @@ function setupGeminiIpcHandlers(sessionRef) {
 
     ipcMain.handle('send-audio-content', async (event, { data }) => {
         if (!listeningEnabled) return { success: false, error: 'Listening is paused' };
-        if (!sessionRef.current) return { success: false, error: 'No active session' };
+        const session = sessionRef.current || (sessionParams && heldAudioSink); // still connecting: hold it
+        if (!session) return { success: false, error: 'No active session' };
         try {
-            sendSpeakerAudio(sessionRef.current, data);
+            sendSpeakerAudio(session, data);
             return { success: true };
         } catch (error) {
             return { success: false, error: error.message };
@@ -1456,9 +1482,10 @@ function setupGeminiIpcHandlers(sessionRef) {
 
     ipcMain.handle('send-mic-audio-content', async (event, { data }) => {
         if (!listeningEnabled) return { success: false, error: 'Listening is paused' };
-        if (!sessionRef.current) return { success: false, error: 'No active session' };
+        const session = sessionRef.current || (sessionParams && heldAudioSink); // still connecting: hold it
+        if (!session) return { success: false, error: 'No active session' };
         try {
-            sendMicAudio(sessionRef.current, data);
+            sendMicAudio(session, data);
             return { success: true };
         } catch (error) {
             return { success: false, error: error.message };

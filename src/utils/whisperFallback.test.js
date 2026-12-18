@@ -48,7 +48,7 @@ test('Whisper runs only for an utterance with no usable transcript, and each utt
     const settle = async () => {
         for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve));
     };
-    const session = new OpenAIRealtimeSession(null);
+    const session = new OpenAIRealtimeSession({ readyState: 1, send: () => {} }); // an open socket
     const ev = (type, extra = {}) => handleRealtimeMessage({ type, ...extra }, session);
     const speak = (itemId, seconds) => {
         ev('input_audio_buffer.speech_started', { item_id: itemId });

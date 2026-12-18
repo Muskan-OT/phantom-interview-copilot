@@ -27,6 +27,11 @@ class FakeSocket extends EventEmitter {
         this.readyState = FakeSocket.CLOSED;
         setImmediate(() => this.emit('close', 1000, Buffer.alloc(0)));
     }
+    // The server ends the connection, as when a realtime session reaches its time limit or the network drops.
+    drop() {
+        this.readyState = FakeSocket.CLOSED;
+        this.emit('close', 1006, Buffer.alloc(0));
+    }
 }
 Object.assign(FakeSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
 const wsPath = require.resolve('ws');
