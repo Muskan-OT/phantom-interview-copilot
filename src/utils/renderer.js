@@ -3,12 +3,9 @@ const { ipcRenderer } = window.electron; // the preload bridge (src/preload.js);
 
 let mediaStream = null;
 let screenshotInterval = null;
-let audioContext = null;
-let audioProcessor = null;
-let micAudioProcessor = null;
+let audioPipes = []; // L7: one per captured audio source
 const SAMPLE_RATE = 24000;
 const AUDIO_CHUNK_DURATION = 0.1; // seconds
-const BUFFER_SIZE = 4096; // Increased buffer size for smoother audio
 
 let hiddenVideo = null;
 let offscreenCanvas = null;
@@ -118,26 +115,6 @@ async function loadPreferencesCache() {
 // Initialize preferences cache
 loadPreferencesCache();
 
-function convertFloat32ToInt16(float32Array) {
-    const int16Array = new Int16Array(float32Array.length);
-    for (let i = 0; i < float32Array.length; i++) {
-        // Improved scaling to prevent clipping
-        const s = Math.max(-1, Math.min(1, float32Array[i]));
-        int16Array[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
-    }
-    return int16Array;
-}
-
-function arrayBufferToBase64(buffer) {
-    let binary = '';
-    const bytes = new Uint8Array(buffer);
-    const len = bytes.byteLength;
-    for (let i = 0; i < len; i++) {
-        binary += String.fromCharCode(bytes[i]);
-    }
-    return btoa(binary);
-}
-
 // L10: returns as soon as the request is sent, without waiting for live listening to connect, so capture and the
 // live view start meanwhile. Main sets up the session (profile, CV, history) before it handles any later message.
 async function initializeGemini(profile = 'interview', language = 'en-US') {
@@ -239,7 +216,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
                         video: false,
                     });
                     console.log('macOS microphone capture started');
-                    setupLinuxMicProcessing(micStream);
+                    await pipeAudioToMain(micStream, 'mic');
                 } catch (micError) {
                     console.warn('Failed to get microphone access on macOS:', micError);
                 }
@@ -266,7 +243,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
                 console.log('Linux system audio capture via getDisplayMedia succeeded');
 
                 // Setup audio processing for Linux system audio (B5: not in mic-only mode)
-                if (audioMode !== 'mic_only') setupLinuxSystemAudioProcessing();
+                if (audioMode !== 'mic_only') await pipeAudioToMain(mediaStream, 'speaker');
             } catch (systemAudioError) {
                 console.warn('System audio via getDisplayMedia failed, trying screen-only capture:', systemAudioError);
 
@@ -299,7 +276,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
                     console.log('Linux microphone capture started');
 
                     // Setup audio processing for microphone on Linux
-                    setupLinuxMicProcessing(micStream);
+                    await pipeAudioToMain(micStream, 'mic');
                 } catch (micError) {
                     console.warn('Failed to get microphone access on Linux:', micError);
                     // Continue without microphone if permission denied
@@ -327,7 +304,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
             console.log('Windows capture started with loopback audio');
 
             // Setup audio processing for Windows loopback audio (B5: not in mic-only mode)
-            if (audioMode !== 'mic_only') setupWindowsLoopbackProcessing();
+            if (audioMode !== 'mic_only') await pipeAudioToMain(mediaStream, 'speaker');
 
             if (audioMode === 'mic_only' || audioMode === 'both') {
                 let micStream = null;
@@ -343,7 +320,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
                         video: false,
                     });
                     console.log('Windows microphone capture started');
-                    setupLinuxMicProcessing(micStream);
+                    await pipeAudioToMain(micStream, 'mic');
                 } catch (micError) {
                     console.warn('Failed to get microphone access on Windows:', micError);
                 }
@@ -364,97 +341,33 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
     }
 }
 
-function setupLinuxMicProcessing(micStream) {
-    // Setup microphone audio processing for Linux
-    const micAudioContext = new AudioContext({ sampleRate: SAMPLE_RATE });
-    const micSource = micAudioContext.createMediaStreamSource(micStream);
-    const micProcessor = micAudioContext.createScriptProcessor(BUFFER_SIZE, 1, 1);
-
-    let audioBuffer = [];
-    const samplesPerChunk = SAMPLE_RATE * AUDIO_CHUNK_DURATION;
-
-    micProcessor.onaudioprocess = async e => {
-        const inputData = e.inputBuffer.getChannelData(0);
-        audioBuffer.push(...inputData);
-
-        // Process audio in chunks
-        while (audioBuffer.length >= samplesPerChunk) {
-            const chunk = audioBuffer.splice(0, samplesPerChunk);
-            const pcmData16 = convertFloat32ToInt16(chunk);
-            const base64Data = arrayBufferToBase64(pcmData16.buffer);
-
-            await ipcRenderer.invoke('send-mic-audio-content', {
-                data: base64Data,
-                mimeType: 'audio/pcm;rate=24000',
-            });
-        }
-    };
-
-    micSource.connect(micProcessor);
-    micProcessor.connect(micAudioContext.destination);
-
-    // Store processor reference for cleanup
-    micAudioProcessor = micProcessor;
+// L7: an AudioWorklet cuts the audio into 100 ms chunks of 16-bit PCM on the audio thread and posts them straight
+// to the main process through a MessagePort, so a long render on this thread never delays or drops audio.
+async function pipeAudioToMain(stream, source) {
+    const context = new AudioContext({ sampleRate: SAMPLE_RATE });
+    audioPipes.push({ context, stream });
+    const [port] = await Promise.all([openAudioPort(source), context.audioWorklet.addModule('utils/pcmChunker.worklet.js')]);
+    const node = new AudioWorkletNode(context, 'pcm-chunker', {
+        channelCount: 1, // stereo is mixed down to mono, as before
+        channelCountMode: 'explicit',
+        processorOptions: { samplesPerChunk: SAMPLE_RATE * AUDIO_CHUNK_DURATION },
+    });
+    node.port.postMessage({ out: port }, [port]);
+    context.createMediaStreamSource(stream).connect(node);
+    node.connect(context.destination); // keeps the node running; it outputs silence
 }
 
-function setupLinuxSystemAudioProcessing() {
-    // Setup system audio processing for Linux (from getDisplayMedia)
-    audioContext = new AudioContext({ sampleRate: SAMPLE_RATE });
-    const source = audioContext.createMediaStreamSource(mediaStream);
-    audioProcessor = audioContext.createScriptProcessor(BUFFER_SIZE, 1, 1);
-
-    let audioBuffer = [];
-    const samplesPerChunk = SAMPLE_RATE * AUDIO_CHUNK_DURATION;
-
-    audioProcessor.onaudioprocess = async e => {
-        const inputData = e.inputBuffer.getChannelData(0);
-        audioBuffer.push(...inputData);
-
-        // Process audio in chunks
-        while (audioBuffer.length >= samplesPerChunk) {
-            const chunk = audioBuffer.splice(0, samplesPerChunk);
-            const pcmData16 = convertFloat32ToInt16(chunk);
-            const base64Data = arrayBufferToBase64(pcmData16.buffer);
-
-            await ipcRenderer.invoke('send-audio-content', {
-                data: base64Data,
-                mimeType: 'audio/pcm;rate=24000',
-            });
-        }
-    };
-
-    source.connect(audioProcessor);
-    audioProcessor.connect(audioContext.destination);
-}
-
-function setupWindowsLoopbackProcessing() {
-    // Setup audio processing for Windows loopback audio only
-    audioContext = new AudioContext({ sampleRate: SAMPLE_RATE });
-    const source = audioContext.createMediaStreamSource(mediaStream);
-    audioProcessor = audioContext.createScriptProcessor(BUFFER_SIZE, 1, 1);
-
-    let audioBuffer = [];
-    const samplesPerChunk = SAMPLE_RATE * AUDIO_CHUNK_DURATION;
-
-    audioProcessor.onaudioprocess = async e => {
-        const inputData = e.inputBuffer.getChannelData(0);
-        audioBuffer.push(...inputData);
-
-        // Process audio in chunks
-        while (audioBuffer.length >= samplesPerChunk) {
-            const chunk = audioBuffer.splice(0, samplesPerChunk);
-            const pcmData16 = convertFloat32ToInt16(chunk);
-            const base64Data = arrayBufferToBase64(pcmData16.buffer);
-
-            await ipcRenderer.invoke('send-audio-content', {
-                data: base64Data,
-                mimeType: 'audio/pcm;rate=24000',
-            });
-        }
-    };
-
-    source.connect(audioProcessor);
-    audioProcessor.connect(audioContext.destination);
+// The bridge cannot hand over a MessagePort, so its end of the port arrives as a window message.
+function openAudioPort(source) {
+    return new Promise(resolve => {
+        const onMessage = e => {
+            if (e.data?.phantomAudioPort !== source || !e.ports[0]) return;
+            window.removeEventListener('message', onMessage);
+            resolve(e.ports[0]);
+        };
+        window.addEventListener('message', onMessage);
+        window.electron.openAudioPort(source);
+    });
 }
 
 const MANUAL_SCREENSHOT_PROMPT = `Answer what is on this screen, as concisely as possible while still answering it fully.
@@ -604,21 +517,13 @@ function stopCapture() {
         screenshotInterval = null;
     }
 
-    if (audioProcessor) {
-        audioProcessor.disconnect();
-        audioProcessor = null;
+    // Closing the context ends its worklet and the port to main. Stopping the tracks releases the microphone too,
+    // which before stayed open after a session.
+    for (const { context, stream } of audioPipes) {
+        context.close();
+        stream.getTracks().forEach(track => track.stop());
     }
-
-    // Clean up microphone audio processor (Linux only)
-    if (micAudioProcessor) {
-        micAudioProcessor.disconnect();
-        micAudioProcessor = null;
-    }
-
-    if (audioContext) {
-        audioContext.close();
-        audioContext = null;
-    }
+    audioPipes = [];
 
     if (mediaStream) {
         mediaStream.getTracks().forEach(track => track.stop());

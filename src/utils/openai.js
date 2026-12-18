@@ -1468,28 +1468,26 @@ function setupGeminiIpcHandlers(sessionRef) {
     ipcMain.handle('initialize-cloud', async () => false);
     ipcMain.handle('initialize-local', async () => false);
 
-    ipcMain.handle('send-audio-content', async (event, { data }) => {
-        if (!listeningEnabled) return { success: false, error: 'Listening is paused' };
-        const session = sessionRef.current || (sessionParams && heldAudioSink); // still connecting: hold it
-        if (!session) return { success: false, error: 'No active session' };
-        try {
-            sendSpeakerAudio(session, data);
-            return { success: true };
-        } catch (error) {
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('send-mic-audio-content', async (event, { data }) => {
-        if (!listeningEnabled) return { success: false, error: 'Listening is paused' };
-        const session = sessionRef.current || (sessionParams && heldAudioSink); // still connecting: hold it
-        if (!session) return { success: false, error: 'No active session' };
-        try {
-            sendMicAudio(session, data);
-            return { success: true };
-        } catch (error) {
-            return { success: false, error: error.message };
-        }
+    // L7: each captured audio source sends 100 ms chunks of 24 kHz 16-bit mono PCM on its own MessagePort, straight
+    // from the page's audio thread. The port closes when the page stops capturing.
+    ipcMain.on('audio-port', (event, source) => {
+        const [port] = event.ports;
+        if (!port) return;
+        if (source !== 'speaker' && source !== 'mic') return port.close();
+        const send = source === 'mic' ? sendMicAudio : sendSpeakerAudio;
+        port.on('message', ({ data }) => {
+            if (!listeningEnabled) return;
+            const pcm =
+                data instanceof ArrayBuffer
+                    ? Buffer.from(data)
+                    : ArrayBuffer.isView(data)
+                      ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+                      : null;
+            if (!pcm || !pcm.length || pcm.length > 96000 || pcm.length % 2) return; // at most 1 s, whole samples
+            const session = sessionRef.current || (sessionParams && heldAudioSink); // still connecting: hold it
+            if (session) send(session, pcm.toString('base64'));
+        });
+        port.start();
     });
 
     ipcMain.handle('toggle-listening', async () => {

@@ -51,10 +51,20 @@ test('a screen question from the start screen is answered while live listening c
 });
 
 test('audio that arrives while live listening connects or reconnects is sent once a socket opens (L10)', async () => {
+    // Tagged chunks, so the app's own (silent) system-audio chunks can be told apart. They go on an audio port like
+    // the capture's (L7), opened before the session so it cannot be mixed up with the capture's own.
+    await page.evaluate(
+        () =>
+            new Promise(resolve => {
+                window.addEventListener('message', e => e.data?.phantomAudioPort === 'speaker' && resolve((window.__testPort = e.ports[0])), {
+                    once: true,
+                });
+                window.electron.openAudioPort('speaker');
+            })
+    );
+    const sendAudio = tag => page.evaluate(t => window.__testPort.postMessage(new TextEncoder().encode(t).buffer), tag);
     await page.getByRole('button', { name: /Start Session/ }).click();
     await expect(page.getByPlaceholder('Type a message...')).toBeVisible();
-    // Tagged chunks, so the app's own (silent) system-audio chunks can be told apart.
-    const sendAudio = tag => page.evaluate(t => window.electron.ipcRenderer.invoke('send-audio-content', { data: btoa(t) }), tag);
     const sent = index => app.evaluate((_electron, i) => globalThis.__openai.sockets[i].sent, index);
     const tagged = async index =>
         (await sent(index))
@@ -62,20 +72,20 @@ test('audio that arrives while live listening connects or reconnects is sent onc
             .map(m => atob(m.audio))
             .filter(a => a.startsWith('TAG'));
 
-    await sendAudio('TAG-1');
-    await sendAudio('TAG-2');
+    await sendAudio('TAG-01');
+    await sendAudio('TAG-02');
     await expect.poll(sockets, { timeout: 10000 }).toEqual([1]);
     expect((await sent(0))[0].type, 'the session settings go first').toBe('session.update');
-    expect(await tagged(0)).toEqual(['TAG-1', 'TAG-2']);
+    expect(await tagged(0)).toEqual(['TAG-01', 'TAG-02']);
 
     // The server ends the connection. The app reconnects after 2 s; the new socket opens 1 s after that.
     await app.evaluate(() => {
         globalThis.__openai.openDelay = 1000;
         globalThis.__openai.sockets[0].drop();
     });
-    await sendAudio('TAG-3');
+    await sendAudio('TAG-03');
     await expect.poll(sockets, { timeout: 15000 }).toEqual([3, 1]);
-    expect(await tagged(1)).toEqual(['TAG-3']);
+    expect(await tagged(1)).toEqual(['TAG-03']);
 });
 
 test('a session ended while live listening connects does not keep the socket open (L10)', async () => {

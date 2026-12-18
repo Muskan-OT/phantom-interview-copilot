@@ -23,6 +23,13 @@ module.exports = [
         files: ['src/utils/renderer.js', 'src/coding-overlay.js'],
         languageOptions: { sourceType: 'script', globals: { ...globals.browser, require: 'readonly', monaco: 'readonly' } },
     },
+    // The preload runs in the page's renderer, beside the page in its own world.
+    { files: ['src/preload.js'], languageOptions: { globals: { window: 'readonly' } } },
+    // Runs on the audio thread (L7).
+    {
+        files: ['src/utils/pcmChunker.worklet.js'],
+        languageOptions: { sourceType: 'module', globals: { AudioWorkletProcessor: 'readonly', registerProcessor: 'readonly' } },
+    },
     // Playwright tests: Node code that also passes callbacks to run in the page.
     { files: ['e2e/**/*.js'], languageOptions: { globals: { ...globals.node, ...globals.browser } } },
 ];

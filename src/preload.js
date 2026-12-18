@@ -16,9 +16,7 @@ const INVOKE = new Set([
     'open-coding-overlay',
     'open-external',
     'quit-application',
-    'send-audio-content',
     'send-image-content',
-    'send-mic-audio-content',
     'send-text-message',
     'set-answer-length',
     'start-macos-audio',
@@ -78,6 +76,14 @@ function notAllowed(channel) {
 
 contextBridge.exposeInMainWorld('electron', {
     platform: process.platform,
+    // L7: a MessagePort straight to the main process for one audio source ('speaker' or 'mic'). A port cannot cross
+    // this bridge, so the page's end arrives as a window message: { phantomAudioPort: source } with the port.
+    openAudioPort: source => {
+        if (source !== 'speaker' && source !== 'mic') throw notAllowed(`audio-port:${source}`);
+        const { port1, port2 } = new MessageChannel();
+        ipcRenderer.postMessage('audio-port', source, [port1]);
+        window.postMessage({ phantomAudioPort: source }, '*', [port2]);
+    },
     ipcRenderer: {
         invoke: (channel, ...args) => (INVOKE.has(channel) ? ipcRenderer.invoke(channel, ...args) : Promise.reject(notAllowed(channel))),
         send: (channel, ...args) => {

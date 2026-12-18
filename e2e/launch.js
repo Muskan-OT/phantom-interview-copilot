@@ -6,7 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 
 // fakeOpenAI: preload a stand-in for OpenAI's API and live-audio socket into the main process (fakeOpenAI.js).
-async function launchApp({ fakeOpenAI = false } = {}) {
+// args: extra Chromium switches, such as a fake microphone.
+async function launchApp({ fakeOpenAI = false, args = [] } = {}) {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'phantom-e2e-'));
     const configDir =
         {
@@ -18,6 +19,7 @@ async function launchApp({ fakeOpenAI = false } = {}) {
     const app = await electron.launch({
         args: [
             ...(fakeOpenAI ? ['-r', path.join(__dirname, 'fakeOpenAI.js')] : []),
+            ...args,
             `--user-data-dir=${path.join(home, 'userData')}`,
             path.join(__dirname, '..'),
         ],

@@ -136,15 +136,18 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - [x] The refusal fallback stays either way.
     - [ ] Time to first token is compared before and after, using L1. Needs a real session.
 
-- [ ] **L7. Move audio work off the UI thread**: M
+- [x] **L7. Move audio work off the UI thread**: M · done
   - **Why:**
-    - `ScriptProcessorNode` runs on the renderer's main thread ([renderer.js:384](src/utils/renderer.js#L384), [:417](src/utils/renderer.js#L417), [:447](src/utils/renderer.js#L447)), the same thread as markdown rendering.
-    - Each 100 ms chunk is base64-encoded in JavaScript and sent with an awaited IPC call.
-    - A slow render can delay or drop audio, which delays the transcript.
+    - `ScriptProcessorNode` ran on the renderer's main thread, the same thread as markdown rendering.
+    - Each 100 ms chunk was base64-encoded in JavaScript and sent with an awaited IPC call.
+    - A slow render could delay or drop audio, which delays the transcript.
   - **Done when:**
-    - An `AudioWorklet` captures the audio.
-    - Raw `ArrayBuffer`s go to the main process through a fire-and-forget channel or a `MessagePort`.
-    - No audio gaps appear while a long answer renders.
+    - [x] An `AudioWorklet` captures the audio: [pcmChunker.worklet.js](src/utils/pcmChunker.worklet.js) cuts it into 100 ms chunks of 16-bit PCM on the audio thread.
+    - [x] Raw `ArrayBuffer`s go to the main process through a `MessagePort`. The preload opens one port per source (`openAudioPort('speaker' | 'mic')`, nothing else accepted). The worklet posts each chunk on it directly, so the page's thread never touches audio. Main checks the source and each chunk's size (even length, at most 1 s) before sending it on. The old `send-audio-content` and `send-mic-audio-content` calls are gone.
+      - Chunks are posted as copies: the main process receives nothing when a buffer is transferred instead.
+    - [x] No audio gaps while the page is busy. [audio.spec.js](e2e/audio.spec.js) runs a session on Chromium's fake microphone and blocks the page's thread for 2 s. At least 7 of the 10 expected chunks must arrive during 1 s of that block (all of them did locally). The old code sent none during the block.
+  - **Also fixed:** the microphone stayed open after a session ended, because its stream was never stopped. Ending a session now stops every captured track; the same test checks this and fails without the fix.
+  - **Not checked:** a real interview with real audio. The tests use the fake microphone and a stand-in for OpenAI, no paid calls.
 
 - [ ] **L8. Send fewer input tokens per question**: M · needs T1
   - **Why:**
