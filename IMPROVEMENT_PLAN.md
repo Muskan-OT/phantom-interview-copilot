@@ -211,7 +211,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - [ ] The question appears while the interviewer is still talking. Partly: the API transcribes a turn only after server VAD commits it, after 800 ms of silence. So the question appears as the transcript streams, before the answer, but not mid-sentence. L2's shorter silence or semantic VAD would bring it earlier.
     - [x] The status steps through Hearing... → Thinking... → Answering... → Listening... in the live bar.
 
-- [ ] **L13. 60-minute soak test: CPU, memory, disk**: S
+- [x] **L13. 60-minute soak test: CPU, memory, disk**: S · done
   - **Why:**
     - Every turn rewrites the whole session file with synchronous file I/O on the main process ([storage.js:402](src/storage.js#L402)). This blocks the same thread that forwards audio and streamed tokens.
     - The list of responses kept in the renderer grows for the whole session.
@@ -223,7 +223,13 @@ From the main screen, the first `+` press also waits for the live-audio connecti
       - Writes are asynchronous ([storage.js](src/storage.js), `saveSession`). Writes to one session run in order, so each still merges with the one before. Each goes to a temp file that is then renamed, so History never reads half a file, and a crash never leaves one.
       - The emergency erase stays complete. A write still on its way is dropped, and its temp file deleted. Under Electron 30 on Windows, a session file still open for writing keeps its folder from being removed. The old erase then stopped with an error and left the files after it, including the preferences; the erase now deletes every entry it can. Deleting one session waits for its write.
       - Tests: unit tests for the order of writes and for an erase before and during a write, and for deleting during a write. Each fails with its safeguard removed. Run them under Electron's own Node as well (`ELECTRON_RUN_AS_NODE=1 node_modules/.bin/electron --test src/storage.test.js`): the plain `npm test` Node does not hit the Windows folder case. [app.spec.js](e2e/app.spec.js) checks that the question and answer are saved before the session ends, and the debrief after; it fails when answers are not saved, or when the debrief overwrites them.
-    - [ ] A 60-minute recorded session shows flat memory, low idle CPU, and no slowdown in L1 numbers from start to finish. [soak.js](e2e/soak.js) runs one with stand-ins: Chromium's fake microphone for the whole hour, and the OpenAI stand-in asking a question every 20 s. It samples memory and CPU every minute. Run: `node e2e/soak.js [minutes] [results.json]`.
+    - [x] A 60-minute recorded session shows flat memory, low idle CPU, and no slowdown in L1 numbers from start to finish. [soak.js](e2e/soak.js) runs one with stand-ins: Chromium's fake microphone for the whole hour, and the OpenAI stand-in asking a question every 20 s. It samples memory and CPU every minute. Run: `node e2e/soak.js [minutes] [results.json]`. Done: one hour on this Windows machine, on `dev` at `7d4cbec` (the later `openai.js` split moved this code without changing it):
+      - 174 questions asked, 174 answered, none failed.
+      - Memory is flat. JavaScript heaps: main 7–8 MB, page 10 MB, from the first minute to the last. The process working set rises to about 700 MB while the session starts, then falls to about 550 MB by minute 17 and 446 MB at the end.
+      - CPU is 7% in the first minute (the session starting), then 1.5–2.9%. The last minute had no questions, with audio still flowing: 2.3%.
+      - No slowdown. Median time from answer to first render is 30 ms over the first ten answers and over the last ten. Median from the last token to its render is 4 ms, at both ends.
+      - The session file grows by about 2.7 KB a minute, to 160 KB. One socket for the whole hour until the planned handover at minute 57 (L10): both open for a moment, then the old one closed, with no missed question.
+      - These numbers cover the app's own work. With the stand-in, the model and the network take no time, so this run says nothing about OpenAI's latency over an hour. A real hour, with real audio and the real API, has not been run (no API credit).
 
 - [ ] **L14. Pre-write answers to likely CV questions**: M/L · needs L1 and T1
   - **Why:**
