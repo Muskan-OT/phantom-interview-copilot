@@ -25,8 +25,12 @@ export class DebriefView extends LitElement {
                 font-weight: var(--font-weight-semibold);
             }
 
-            .debrief-content h2 { font-size: var(--font-size-lg); }
-            .debrief-content h3 { font-size: var(--font-size-base); }
+            .debrief-content h2 {
+                font-size: var(--font-size-lg);
+            }
+            .debrief-content h3 {
+                font-size: var(--font-size-base);
+            }
 
             .debrief-content p {
                 margin: 0.5em 0;
@@ -80,12 +84,24 @@ export class DebriefView extends LitElement {
                 animation: dot-bounce 1.2s infinite;
             }
 
-            .dot:nth-child(2) { animation-delay: 0.2s; }
-            .dot:nth-child(3) { animation-delay: 0.4s; }
+            .dot:nth-child(2) {
+                animation-delay: 0.2s;
+            }
+            .dot:nth-child(3) {
+                animation-delay: 0.4s;
+            }
 
             @keyframes dot-bounce {
-                0%, 60%, 100% { transform: translateY(0); opacity: 0.6; }
-                30% { transform: translateY(-6px); opacity: 1; }
+                0%,
+                60%,
+                100% {
+                    transform: translateY(0);
+                    opacity: 0.6;
+                }
+                30% {
+                    transform: translateY(-6px);
+                    opacity: 1;
+                }
             }
 
             .action-row {
@@ -105,7 +121,9 @@ export class DebriefView extends LitElement {
                 font-weight: var(--font-weight-medium);
                 cursor: pointer;
                 border: 1px solid var(--border);
-                transition: background var(--transition), border-color var(--transition);
+                transition:
+                    background var(--transition),
+                    border-color var(--transition);
                 background: var(--bg-elevated);
                 color: var(--text-primary);
             }
@@ -202,58 +220,98 @@ export class DebriefView extends LitElement {
                         <div class="page-subtitle">AI-generated analysis of your session performance</div>
                     </div>
 
-                    ${this.isLoading ? html`
-                        <section class="surface">
-                            <div class="loading-wrap">
-                                <div class="loading-dots">
-                                    <div class="dot"></div>
-                                    <div class="dot"></div>
-                                    <div class="dot"></div>
-                                </div>
-                                <span>Analyzing your session...</span>
-                            </div>
-                        </section>
-                    ` : this.error ? html`
-                        <section class="surface">
-                            <div class="empty-state">
-                                <span>Could not write the debrief: ${this.error}</span>
-                                <button class="btn primary" @click=${() => this.onRetry()}>Try Again</button>
-                            </div>
-                        </section>
-                    ` : this.debriefContent ? html`
-                        <section class="surface">
-                            <div class="debrief-content" id="debriefContent"></div>
-                        </section>
+                    ${
+                        this.isLoading
+                            ? html`
+                                  <section class="surface">
+                                      <div class="loading-wrap">
+                                          <div class="loading-dots">
+                                              <div class="dot"></div>
+                                              <div class="dot"></div>
+                                              <div class="dot"></div>
+                                          </div>
+                                          <span>Analyzing your session...</span>
+                                      </div>
+                                  </section>
+                              `
+                            : this.error
+                              ? html`
+                                    <section class="surface">
+                                        <div class="empty-state">
+                                            <span>Could not write the debrief: ${this.error}</span>
+                                            <button class="btn primary" @click=${() => this.onRetry()}>Try Again</button>
+                                        </div>
+                                    </section>
+                                `
+                              : this.debriefContent
+                                ? html`
+                                      <section class="surface">
+                                          <div class="debrief-content" id="debriefContent"></div>
+                                      </section>
 
-                        <div class="action-row">
-                            <button class="btn primary" @click=${this._handleNewSession}>
-                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M12 5v14M5 12l7-7 7 7"/>
-                                </svg>
-                                Start New Session
-                            </button>
-                            <button class="btn" @click=${this._handleViewHistory}>
-                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M10 20.777a9 9 0 0 1-2.48-.969M14 3.223a9.003 9.003 0 0 1 0 17.554m-9.421-3.684a9 9 0 0 1-1.227-2.592M3.124 10.5c.16-.95.468-1.85.9-2.675l.169-.305m2.714-2.941A9 9 0 0 1 10 3.223M12 8v4l3 3"/>
-                                </svg>
-                                View in History
-                            </button>
-                        </div>
-                    ` : html`
-                        <section class="surface">
-                            <div class="empty-state">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                                    <polyline points="14 2 14 8 20 8"/>
-                                    <line x1="16" y1="13" x2="8" y2="13"/>
-                                    <line x1="16" y1="17" x2="8" y2="17"/>
-                                    <polyline points="10 9 9 9 8 9"/>
-                                </svg>
-                                <span>No debrief available yet.<br>Complete a session to generate one.</span>
-                                <button class="btn" @click=${this._handleNewSession}>Go to Home</button>
-                            </div>
-                        </section>
-                    `}
+                                      <div class="action-row">
+                                          <button class="btn primary" @click=${this._handleNewSession}>
+                                              <svg
+                                                  xmlns="http://www.w3.org/2000/svg"
+                                                  width="14"
+                                                  height="14"
+                                                  viewBox="0 0 24 24"
+                                                  fill="none"
+                                                  stroke="currentColor"
+                                                  stroke-width="2"
+                                                  stroke-linecap="round"
+                                                  stroke-linejoin="round"
+                                              >
+                                                  <path d="M12 5v14M5 12l7-7 7 7" />
+                                              </svg>
+                                              Start New Session
+                                          </button>
+                                          <button class="btn" @click=${this._handleViewHistory}>
+                                              <svg
+                                                  xmlns="http://www.w3.org/2000/svg"
+                                                  width="14"
+                                                  height="14"
+                                                  viewBox="0 0 24 24"
+                                                  fill="none"
+                                                  stroke="currentColor"
+                                                  stroke-width="2"
+                                                  stroke-linecap="round"
+                                                  stroke-linejoin="round"
+                                              >
+                                                  <path
+                                                      d="M10 20.777a9 9 0 0 1-2.48-.969M14 3.223a9.003 9.003 0 0 1 0 17.554m-9.421-3.684a9 9 0 0 1-1.227-2.592M3.124 10.5c.16-.95.468-1.85.9-2.675l.169-.305m2.714-2.941A9 9 0 0 1 10 3.223M12 8v4l3 3"
+                                                  />
+                                              </svg>
+                                              View in History
+                                          </button>
+                                      </div>
+                                  `
+                                : html`
+                                      <section class="surface">
+                                          <div class="empty-state">
+                                              <svg
+                                                  xmlns="http://www.w3.org/2000/svg"
+                                                  width="40"
+                                                  height="40"
+                                                  viewBox="0 0 24 24"
+                                                  fill="none"
+                                                  stroke="currentColor"
+                                                  stroke-width="1.5"
+                                                  stroke-linecap="round"
+                                                  stroke-linejoin="round"
+                                              >
+                                                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                                                  <polyline points="14 2 14 8 20 8" />
+                                                  <line x1="16" y1="13" x2="8" y2="13" />
+                                                  <line x1="16" y1="17" x2="8" y2="17" />
+                                                  <polyline points="10 9 9 9 8 9" />
+                                              </svg>
+                                              <span>No debrief available yet.<br />Complete a session to generate one.</span>
+                                              <button class="btn" @click=${this._handleNewSession}>Go to Home</button>
+                                          </div>
+                                      </section>
+                                  `
+                    }
                 </div>
             </div>
         `;

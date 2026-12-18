@@ -93,7 +93,9 @@ export class PhantomApp extends LitElement {
             gap: 4px;
             align-items: center;
             justify-content: center;
-            transition: color var(--transition), background var(--transition);
+            transition:
+                color var(--transition),
+                background var(--transition);
             -webkit-app-region: no-drag;
         }
 
@@ -108,12 +110,21 @@ export class PhantomApp extends LitElement {
             height: 1.5px;
             background: currentColor;
             border-radius: 1px;
-            transition: transform 180ms ease, opacity 180ms ease;
+            transition:
+                transform 180ms ease,
+                opacity 180ms ease;
         }
 
-        .hamburger-btn.open span:nth-child(1) { transform: translateY(5.5px) rotate(45deg); }
-        .hamburger-btn.open span:nth-child(2) { opacity: 0; transform: scaleX(0); }
-        .hamburger-btn.open span:nth-child(3) { transform: translateY(-5.5px) rotate(-45deg); }
+        .hamburger-btn.open span:nth-child(1) {
+            transform: translateY(5.5px) rotate(45deg);
+        }
+        .hamburger-btn.open span:nth-child(2) {
+            opacity: 0;
+            transform: scaleX(0);
+        }
+        .hamburger-btn.open span:nth-child(3) {
+            transform: translateY(-5.5px) rotate(-45deg);
+        }
 
         .traffic-light {
             width: 12px;
@@ -130,15 +141,15 @@ export class PhantomApp extends LitElement {
         }
 
         .traffic-light.close {
-            background: #FF5F57;
+            background: #ff5f57;
         }
 
         .traffic-light.minimize {
-            background: #FEBC2E;
+            background: #febc2e;
         }
 
         .traffic-light.maximize {
-            background: #28C840;
+            background: #28c840;
         }
 
         /* ── Sidebar drawer (overlay, hidden by default) ── */
@@ -147,7 +158,7 @@ export class PhantomApp extends LitElement {
             position: fixed;
             inset: 0;
             z-index: 199;
-            background: rgba(0,0,0,0.45);
+            background: rgba(0, 0, 0, 0.45);
             opacity: 0;
             pointer-events: none;
             transition: opacity 180ms ease;
@@ -173,7 +184,7 @@ export class PhantomApp extends LitElement {
             z-index: 200;
             transform: translateX(-100%);
             transition: transform 180ms ease;
-            box-shadow: 4px 0 24px rgba(0,0,0,0.4);
+            box-shadow: 4px 0 24px rgba(0, 0, 0, 0.4);
         }
 
         .sidebar.open {
@@ -204,7 +215,9 @@ export class PhantomApp extends LitElement {
             font-size: 12px;
             font-weight: var(--font-weight-medium);
             cursor: pointer;
-            transition: color var(--transition), background var(--transition);
+            transition:
+                color var(--transition),
+                background var(--transition);
             border: none;
             background: none;
             width: 100%;
@@ -227,7 +240,7 @@ export class PhantomApp extends LitElement {
 
         .nav-item.nav-item-danger:hover {
             color: var(--danger);
-            background: rgba(239, 68, 68, 0.10);
+            background: rgba(239, 68, 68, 0.1);
         }
 
         .nav-item svg {
@@ -262,7 +275,9 @@ export class PhantomApp extends LitElement {
             font-weight: var(--font-weight-medium);
             cursor: pointer;
             text-align: left;
-            transition: background var(--transition), border-color var(--transition);
+            transition:
+                background var(--transition),
+                border-color var(--transition);
             animation: update-wobble 5s ease-in-out infinite;
         }
 
@@ -272,11 +287,23 @@ export class PhantomApp extends LitElement {
         }
 
         @keyframes update-wobble {
-            0%, 90%, 100% { transform: rotate(0deg); }
-            92% { transform: rotate(-2deg); }
-            94% { transform: rotate(2deg); }
-            96% { transform: rotate(-1.5deg); }
-            98% { transform: rotate(1.5deg); }
+            0%,
+            90%,
+            100% {
+                transform: rotate(0deg);
+            }
+            92% {
+                transform: rotate(-2deg);
+            }
+            94% {
+                transform: rotate(2deg);
+            }
+            96% {
+                transform: rotate(-1.5deg);
+            }
+            98% {
+                transform: rotate(1.5deg);
+            }
         }
 
         .update-btn svg {
@@ -511,10 +538,7 @@ export class PhantomApp extends LitElement {
 
     async _loadFromStorage() {
         try {
-            const [config, prefs] = await Promise.all([
-                phantom.storage.getConfig(),
-                phantom.storage.getPreferences()
-            ]);
+            const [config, prefs] = await Promise.all([phantom.storage.getConfig(), phantom.storage.getPreferences()]);
 
             this.currentView = config.onboarded ? 'main' : 'onboarding';
             this.selectedProfile = prefs.selectedProfile || 'interview';
@@ -540,10 +564,16 @@ export class PhantomApp extends LitElement {
             ipcRenderer.on('new-response', (_, response) => this.addNewResponse(response));
             ipcRenderer.on('update-response', (_, response) => this.updateCurrentResponse(response));
             ipcRenderer.on('update-status', (_, status) => this.setStatus(status));
-            ipcRenderer.on('question-heard', (_, text) => { this.heardQuestion = text; });
-            ipcRenderer.on('click-through-toggled', (_, isEnabled) => { this._isClickThrough = isEnabled; });
+            ipcRenderer.on('question-heard', (_, text) => {
+                this.heardQuestion = text;
+            });
+            ipcRenderer.on('click-through-toggled', (_, isEnabled) => {
+                this._isClickThrough = isEnabled;
+            });
             ipcRenderer.on('reconnect-failed', (_, data) => this.addNewResponse(data.message));
-            ipcRenderer.on('whisper-downloading', (_, downloading) => { this._whisperDownloading = downloading; });
+            ipcRenderer.on('whisper-downloading', (_, downloading) => {
+                this._whisperDownloading = downloading;
+            });
             ipcRenderer.on('debrief-ready', (_, data) => {
                 this._debriefData = data.debrief;
                 this._debriefSessionId = data.sessionId;
@@ -697,7 +727,7 @@ export class PhantomApp extends LitElement {
 
     async handleStart() {
         const prefs = await phantom.storage.getPreferences();
-        const providerMode = prefs.providerMode === 'cloud' ? 'byok' : (prefs.providerMode || 'byok');
+        const providerMode = prefs.providerMode === 'cloud' ? 'byok' : prefs.providerMode || 'byok';
 
         if (providerMode === 'cloud') {
             const creds = await phantom.storage.getCredentials();
@@ -727,10 +757,7 @@ export class PhantomApp extends LitElement {
                 return;
             }
         } else {
-            const [apiKey, claudeApiKey] = await Promise.all([
-                phantom.storage.getApiKey(),
-                phantom.storage.getClaudeApiKey(),
-            ]);
+            const [apiKey, claudeApiKey] = await Promise.all([phantom.storage.getApiKey(), phantom.storage.getClaudeApiKey()]);
             if (!apiKey && !claudeApiKey) {
                 const mainView = this.shadowRoot.querySelector('main-view');
                 if (mainView && mainView.triggerApiKeyError) {
@@ -836,10 +863,7 @@ export class PhantomApp extends LitElement {
         switch (this.currentView) {
             case 'onboarding':
                 return html`
-                    <onboarding-view
-                        .onComplete=${() => this.handleOnboardingComplete()}
-                        .onClose=${() => this.handleClose()}
-                    ></onboarding-view>
+                    <onboarding-view .onComplete=${() => this.handleOnboardingComplete()} .onClose=${() => this.handleClose()}></onboarding-view>
                 `;
 
             case 'main':
@@ -923,53 +947,180 @@ export class PhantomApp extends LitElement {
 
     renderSidebar() {
         const items = [
-            { id: 'main', label: 'Home', icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="m19 8.71l-5.333-4.148a2.666 2.666 0 0 0-3.274 0L5.059 8.71a2.67 2.67 0 0 0-1.029 2.105v7.2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.2c0-.823-.38-1.6-1.03-2.105"/><path d="M16 15c-2.21 1.333-5.792 1.333-8 0"/></g></svg>` },
-            { id: 'ai-customize', label: 'AI Customization', icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 3v7h6l-8 11v-7H5z" /></svg>` },
-            { id: 'history', label: 'History', icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M10 20.777a9 9 0 0 1-2.48-.969M14 3.223a9.003 9.003 0 0 1 0 17.554m-9.421-3.684a9 9 0 0 1-1.227-2.592M3.124 10.5c.16-.95.468-1.85.9-2.675l.169-.305m2.714-2.941A9 9 0 0 1 10 3.223"/><path d="M12 8v4l3 3"/></g></svg>` },
-            { id: 'customize', label: 'Settings', icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M19.875 6.27A2.23 2.23 0 0 1 21 8.218v7.284c0 .809-.443 1.555-1.158 1.948l-6.75 4.27a2.27 2.27 0 0 1-2.184 0l-6.75-4.27A2.23 2.23 0 0 1 3 15.502V8.217c0-.809.443-1.554 1.158-1.947l6.75-3.98a2.33 2.33 0 0 1 2.25 0l6.75 3.98z"/><path d="M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0"/></g></svg>` },
-            { id: 'debrief', label: 'Debrief', icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>` },
-            { id: 'feedback', label: 'Feedback', icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M18 4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-5l-5 3v-3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM9.5 9h.01m4.99 0h.01"/><path d="M9.5 13a3.5 3.5 0 0 0 5 0"/></g></svg>` },
-            { id: 'help', label: 'Help', icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M12 3c7.2 0 9 1.8 9 9s-1.8 9-9 9s-9-1.8-9-9s1.8-9 9-9m0 13v.01"/><path d="M12 13a2 2 0 0 0 .914-3.782a1.98 1.98 0 0 0-2.414.483"/></g></svg>` },
+            {
+                id: 'main',
+                label: 'Home',
+                icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
+                    <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+                        <path
+                            d="m19 8.71l-5.333-4.148a2.666 2.666 0 0 0-3.274 0L5.059 8.71a2.67 2.67 0 0 0-1.029 2.105v7.2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.2c0-.823-.38-1.6-1.03-2.105"
+                        />
+                        <path d="M16 15c-2.21 1.333-5.792 1.333-8 0" />
+                    </g>
+                </svg>`,
+            },
+            {
+                id: 'ai-customize',
+                label: 'AI Customization',
+                icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
+                    <path
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        stroke-width="2"
+                        d="M13 3v7h6l-8 11v-7H5z"
+                    />
+                </svg>`,
+            },
+            {
+                id: 'history',
+                label: 'History',
+                icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
+                    <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+                        <path
+                            d="M10 20.777a9 9 0 0 1-2.48-.969M14 3.223a9.003 9.003 0 0 1 0 17.554m-9.421-3.684a9 9 0 0 1-1.227-2.592M3.124 10.5c.16-.95.468-1.85.9-2.675l.169-.305m2.714-2.941A9 9 0 0 1 10 3.223"
+                        />
+                        <path d="M12 8v4l3 3" />
+                    </g>
+                </svg>`,
+            },
+            {
+                id: 'customize',
+                label: 'Settings',
+                icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
+                    <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+                        <path
+                            d="M19.875 6.27A2.23 2.23 0 0 1 21 8.218v7.284c0 .809-.443 1.555-1.158 1.948l-6.75 4.27a2.27 2.27 0 0 1-2.184 0l-6.75-4.27A2.23 2.23 0 0 1 3 15.502V8.217c0-.809.443-1.554 1.158-1.947l6.75-3.98a2.33 2.33 0 0 1 2.25 0l6.75 3.98z"
+                        />
+                        <path d="M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0" />
+                    </g>
+                </svg>`,
+            },
+            {
+                id: 'debrief',
+                label: 'Debrief',
+                icon: html`<svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                >
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                    <line x1="16" y1="13" x2="8" y2="13" />
+                    <line x1="16" y1="17" x2="8" y2="17" />
+                    <polyline points="10 9 9 9 8 9" />
+                </svg>`,
+            },
+            {
+                id: 'feedback',
+                label: 'Feedback',
+                icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
+                    <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+                        <path d="M18 4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-5l-5 3v-3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM9.5 9h.01m4.99 0h.01" />
+                        <path d="M9.5 13a3.5 3.5 0 0 0 5 0" />
+                    </g>
+                </svg>`,
+            },
+            {
+                id: 'help',
+                label: 'Help',
+                icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
+                    <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+                        <path d="M12 3c7.2 0 9 1.8 9 9s-1.8 9-9 9s-9-1.8-9-9s1.8-9 9-9m0 13v.01" />
+                        <path d="M12 13a2 2 0 0 0 .914-3.782a1.98 1.98 0 0 0-2.414.483" />
+                    </g>
+                </svg>`,
+            },
         ];
 
         const isOpen = this._sidebarOpen;
         const isLive = this._isLiveMode();
         return html`
-            <div class="sidebar-backdrop ${isOpen ? 'open' : ''}" @click=${() => { this._sidebarOpen = false; }}></div>
+            <div
+                class="sidebar-backdrop ${isOpen ? 'open' : ''}"
+                @click=${() => {
+                    this._sidebarOpen = false;
+                }}
+            ></div>
             <div class="sidebar ${isOpen ? 'open' : ''}">
                 <div class="sidebar-brand"></div>
                 <nav class="sidebar-nav">
-                    ${isLive ? html`
-                        <button
-                            class="nav-item nav-item-danger"
-                            @click=${() => { this._sidebarOpen = false; this.handleClose(); }}
-                            title="End session and get debrief"
-                        >
-                            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><rect x="9" y="9" width="6" height="6"/></svg>
-                            End Session
-                        </button>
-                        <div class="nav-divider"></div>
-                    ` : ''}
-                    ${items.map(item => html`
-                        <button
-                            class="nav-item ${this.currentView === item.id ? 'active' : ''}"
-                            @click=${() => { this.navigate(item.id); this._sidebarOpen = false; }}
-                            title=${item.label}
-                        >
-                            ${item.icon}
-                            ${item.label}
-                        </button>
-                    `)}
+                    ${
+                        isLive
+                            ? html`
+                                  <button
+                                      class="nav-item nav-item-danger"
+                                      @click=${() => {
+                                          this._sidebarOpen = false;
+                                          this.handleClose();
+                                      }}
+                                      title="End session and get debrief"
+                                  >
+                                      <svg
+                                          xmlns="http://www.w3.org/2000/svg"
+                                          width="15"
+                                          height="15"
+                                          viewBox="0 0 24 24"
+                                          fill="none"
+                                          stroke="currentColor"
+                                          stroke-width="2"
+                                          stroke-linecap="round"
+                                          stroke-linejoin="round"
+                                      >
+                                          <circle cx="12" cy="12" r="10" />
+                                          <rect x="9" y="9" width="6" height="6" />
+                                      </svg>
+                                      End Session
+                                  </button>
+                                  <div class="nav-divider"></div>
+                              `
+                            : ''
+                    }
+                    ${items.map(
+                        item => html`
+                            <button
+                                class="nav-item ${this.currentView === item.id ? 'active' : ''}"
+                                @click=${() => {
+                                    this.navigate(item.id);
+                                    this._sidebarOpen = false;
+                                }}
+                                title=${item.label}
+                            >
+                                ${item.icon} ${item.label}
+                            </button>
+                        `
+                    )}
                 </nav>
                 <div class="sidebar-footer">
-                    ${this._updateAvailable ? html`
-                        <button class="update-btn" @click=${() => this.handleExternalLinkClick('https://github.com/muneebanwar69/phantom-interview-copilot/releases')}>
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5l5-5m-5-7v12" /></svg>
-                            Update available
-                        </button>
-                    ` : html`
-                        <div class="version-text">v${this._localVersion}</div>
-                    `}
+                    ${
+                        this._updateAvailable
+                            ? html`
+                                  <button
+                                      class="update-btn"
+                                      @click=${() => this.handleExternalLinkClick('https://github.com/muneebanwar69/phantom-interview-copilot/releases')}
+                                  >
+                                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+                                          <path
+                                              fill="none"
+                                              stroke="currentColor"
+                                              stroke-linecap="round"
+                                              stroke-linejoin="round"
+                                              stroke-width="2"
+                                              d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5l5-5m-5-7v12"
+                                          />
+                                      </svg>
+                                      Update available
+                                  </button>
+                              `
+                            : html` <div class="version-text">v${this._localVersion}</div> `
+                    }
                 </div>
             </div>
         `;
@@ -992,16 +1143,16 @@ export class PhantomApp extends LitElement {
                 <div class="live-bar-left">
                     <button
                         class="hamburger-btn ${this._sidebarOpen ? 'open' : ''}"
-                        @click=${() => { this._sidebarOpen = !this._sidebarOpen; }}
+                        @click=${() => {
+                            this._sidebarOpen = !this._sidebarOpen;
+                        }}
                         title="Menu"
                         style="-webkit-app-region:no-drag"
                     >
                         <span></span><span></span><span></span>
                     </button>
                 </div>
-                <div class="live-bar-center">
-                    ${profileLabels[this.selectedProfile] || 'Session'}
-                </div>
+                <div class="live-bar-center">${profileLabels[this.selectedProfile] || 'Session'}</div>
                 <div class="live-bar-right">
                     ${this.statusText ? html`<span class="live-bar-text">${this.statusText}</span>` : ''}
                     <span class="live-bar-text">${this.getElapsedTime()}</span>
@@ -1025,9 +1176,7 @@ export class PhantomApp extends LitElement {
                     <span class="top-drag-bar-title">Phantom</span>
                     <div class="drag-region"></div>
                 </div>
-                <div class="fullscreen">
-                    ${this.renderCurrentView()}
-                </div>
+                <div class="fullscreen">${this.renderCurrentView()}</div>
             `;
         }
 
@@ -1043,7 +1192,9 @@ export class PhantomApp extends LitElement {
                     </div>
                     <button
                         class="hamburger-btn ${this._sidebarOpen ? 'open' : ''}"
-                        @click=${() => { this._sidebarOpen = !this._sidebarOpen; }}
+                        @click=${() => {
+                            this._sidebarOpen = !this._sidebarOpen;
+                        }}
                         title="Menu"
                     >
                         <span></span><span></span><span></span>
@@ -1054,9 +1205,7 @@ export class PhantomApp extends LitElement {
                 ${this.renderSidebar()}
                 <div class="content ${isLive ? 'live' : ''}">
                     ${isLive ? this.renderLiveBar() : ''}
-                    <div class="content-inner ${isLive ? 'live' : ''}">
-                        ${this.renderCurrentView()}
-                    </div>
+                    <div class="content-inner ${isLive ? 'live' : ''}">${this.renderCurrentView()}</div>
                 </div>
             </div>
         `;

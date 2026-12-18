@@ -111,7 +111,9 @@ export const unifiedPageStyles = css`
         padding: 8px 12px;
         font-size: var(--font-size-sm);
         font-family: var(--font);
-        transition: border-color var(--transition), box-shadow var(--transition);
+        transition:
+            border-color var(--transition),
+            box-shadow var(--transition);
     }
 
     .control:hover:not(:focus) {
@@ -151,7 +153,9 @@ export const unifiedPageStyles = css`
         padding: 3px 9px;
         font-size: var(--font-size-xs);
         font-family: var(--font-mono);
-        transition: border-color var(--transition), color var(--transition);
+        transition:
+            border-color var(--transition),
+            color var(--transition);
     }
 
     .chip:hover {

@@ -38,23 +38,26 @@ async function streamClaudeScreenAnswer({ apiKey, systemPrompt, history, prompt,
           ]
         : prompt;
 
-    const stream = client.beta.messages.stream({
-        model: CLAUDE_MODEL,
-        max_tokens: 64000,
-        // If Claude's safety classifiers decline, re-run on Anthropic's recommended fallback model.
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
-        output_config: { effort: CLAUDE_EFFORT },
-        // The ~5k-token system prompt is identical for every question in a session, so cache it.
-        system: [
-            {
-                type: 'text',
-                text: `${systemPrompt}\n\nLatency-sensitive; begin your visible answer immediately.`,
-                cache_control: { type: 'ephemeral' },
-            },
-        ],
-        messages: [...priorTurns.map(m => ({ role: m.role, content: m.content })), { role: 'user', content: userContent }],
-    }, { signal });
+    const stream = client.beta.messages.stream(
+        {
+            model: CLAUDE_MODEL,
+            max_tokens: 64000,
+            // If Claude's safety classifiers decline, re-run on Anthropic's recommended fallback model.
+            betas: ['server-side-fallback-2026-07-01'],
+            fallbacks: 'default',
+            output_config: { effort: CLAUDE_EFFORT },
+            // The ~5k-token system prompt is identical for every question in a session, so cache it.
+            system: [
+                {
+                    type: 'text',
+                    text: `${systemPrompt}\n\nLatency-sensitive; begin your visible answer immediately.`,
+                    cache_control: { type: 'ephemeral' },
+                },
+            ],
+            messages: [...priorTurns.map(m => ({ role: m.role, content: m.content })), { role: 'user', content: userContent }],
+        },
+        { signal }
+    );
 
     if (onConnect) stream.on('connect', onConnect); // response headers received
 
@@ -84,7 +87,8 @@ async function streamClaudeScreenAnswer({ apiKey, systemPrompt, history, prompt,
 // U2: each message says what to do about it.
 function describeClaudeError(error) {
     if (error instanceof Anthropic.AuthenticationError) return 'Anthropic rejected the Claude API key. Check the Claude key on the start screen.';
-    if (error instanceof Anthropic.PermissionDeniedError) return 'Your Claude API key does not have access to this model. Check its permissions at console.anthropic.com.';
+    if (error instanceof Anthropic.PermissionDeniedError)
+        return 'Your Claude API key does not have access to this model. Check its permissions at console.anthropic.com.';
     if (error instanceof Anthropic.APIError && /credit balance is too low/i.test(error.message)) {
         return 'Your Anthropic account is out of credit. Add credit at console.anthropic.com, then try again.';
     }

@@ -47,6 +47,7 @@
         "@reforged/maker-appimage": "^5.0.0",
         "electron": "^30.0.5",
         "eslint": "^9.39.5",
-        "globals": "^17.15.0"
+        "globals": "^17.15.0",
+        "prettier": "3.10.3"
     }
 }

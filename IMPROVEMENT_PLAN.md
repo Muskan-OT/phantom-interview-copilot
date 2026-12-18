@@ -3,6 +3,7 @@
 Snapshot: v0.7.0, commit `adfa5e9`, reviewed 2026-12-17. This plan comes from reading the full source and running the app on Windows 11 with an OpenAI key. Nothing was run on macOS or Linux, and no latency has been measured yet. Measuring is item L1.
 
 **Priorities**
+
 1. **Latency and optimisation come first.** That is the product direction for this plan.
 2. **Security items S1–S2 are still release blockers.** S1 rewrites the same rendering code as L5, so do them together.
 
@@ -30,18 +31,19 @@ Each item says why it matters, with file references, and what "done" means.
 
 **Voice path**, counted from the moment the interviewer stops talking:
 
-| Step | Cost | Where |
-|---|---|---|
-| Server turn detection waits for silence | 800 ms, fixed | [openai.js:810](src/utils/openai.js#L810) |
-| Transcribe the turn (`gpt-4o-mini-transcribe`) | not measured | realtime session |
-| ~~App waits for more fragments (debounce)~~ | ~~1,100 ms, fixed~~ removed by L3 | [openai.js:41](src/utils/openai.js#L41) |
-| Open the HTTPS request (often a fresh TLS handshake, see L4) | ~100–300 ms, estimated | [openai.js:418](src/utils/openai.js#L418) |
-| Model time to first token, on a ~5k-token prompt | not measured | `gpt-4.1-mini` |
-| Re-render the whole answer on every token | grows with answer length | [AssistantView.js:953](src/components/views/AssistantView.js#L953) |
+| Step                                                         | Cost                              | Where                                                              |
+| ------------------------------------------------------------ | --------------------------------- | ------------------------------------------------------------------ |
+| Server turn detection waits for silence                      | 800 ms, fixed                     | [openai.js:810](src/utils/openai.js#L810)                          |
+| Transcribe the turn (`gpt-4o-mini-transcribe`)               | not measured                      | realtime session                                                   |
+| ~~App waits for more fragments (debounce)~~                  | ~~1,100 ms, fixed~~ removed by L3 | [openai.js:41](src/utils/openai.js#L41)                            |
+| Open the HTTPS request (often a fresh TLS handshake, see L4) | ~100–300 ms, estimated            | [openai.js:418](src/utils/openai.js#L418)                          |
+| Model time to first token, on a ~5k-token prompt             | not measured                      | `gpt-4.1-mini`                                                     |
+| Re-render the whole answer on every token                    | grows with answer length          | [AssistantView.js:953](src/components/views/AssistantView.js#L953) |
 
 About **1.9 s of fixed waiting** happened before the request was even sent. L3 removed the 1.1 s debounce, which leaves the 0.8 s silence wait (L2).
 
 **Screen path:**
+
 1. The `+` key is pressed.
 2. A video frame is drawn to a canvas, encoded as JPEG, converted to base64, and sent over IPC.
 3. The request goes out with a `detail: 'high'` image.
@@ -110,15 +112,15 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - **Status:** 3 of 4 done on `dev`. The renderer change is in [AssistantView.js](src/components/views/AssistantView.js) and [safeMarkdown.js](src/utils/safeMarkdown.js). It shares the DOMPurify step with S1.
   - **Measured:** A 1,264-token answer (5,054 characters) was streamed into `AssistantView` at one token per 10 ms, in an offscreen Electron 30 window at 60 fps, old code (`HEAD`) against new. Windows timers limit the stream itself to about 20 s.
 
-    | | Old | New |
-    |---|---|---|
+    |                                        | Old                         | New            |
+    | -------------------------------------- | --------------------------- | -------------- |
     | Tasks over 50 ms (PerformanceObserver) | 1–5 per run, worst 54–80 ms | 0 in every run |
-    | Time to stream the answer | 42–49 s | 22–31 s |
-    | Total render time | 12.9–14.4 s | 8.3–11.6 s |
-    | Median render | 10–11 ms | 7–10 ms |
-
+    | Time to stream the answer              | 42–49 s                     | 22–31 s        |
+    | Total render time                      | 12.9–14.4 s                 | 8.3–11.6 s     |
+    | Median render                          | 10–11 ms                    | 7–10 ms        |
     - Old renders got slower toward the end of the answer; all of its 40 ms+ renders came after token 680.
     - The new code still re-parses the whole answer once per frame, so its cost also grows with length. The batching saves more in real use, where IPC delivers tokens in bursts, than in this even stream.
+
   - **Done when:**
     - [x] Updates are batched to one render per animation frame.
     - [ ] IPC carries only the new text. Not done on purpose for now: L3 overwrites a card by resending its full text, and IPC cost has not been measured. Revisit if L1 shows a gap between main and renderer.
@@ -300,7 +302,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 - [ ] **S6. Resolve the licence**: S to decide, L if code must be replaced
   - **Why:**
     - The first commit was GPL-3.0, and the next one replaced it with a proprietary licence (`f988308`, `adfa5e9`).
-    - The code layout (`gemini.js`, `SystemAudioDump`, the Forge config comments) suggests it comes from the open-source *Cheating Daddy* project. This still needs confirming.
+    - The code layout (`gemini.js`, `SystemAudioDump`, the Forge config comments) suggests it comes from the open-source _Cheating Daddy_ project. This still needs confirming.
     - GPL-derived code cannot be relicensed as closed source.
     - The bundled `src/assets/SystemAudioDump` is a third-party binary that ships without its licence.
   - **Done when:**
@@ -459,9 +461,9 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - **Done when:** The decision is written down, and `AGENTS.md` and `README.md` describe the real stack and the features that actually work.
   - **Recommendation:** Keep Lit, and add `// @ts-check` with JSDoc types file by file. A framework rewrite would not help latency.
 
-- [ ] **C4. Add linting**: S
+- [x] **C4. Add linting**: S
   - **Done when:** ESLint runs with a small rule set alongside `prettier --check`, and both run in CI (T4).
-  - **Status:** ESLint is in ([eslint.config.js](eslint.config.js)): the recommended rules (undefined names, unused code, unreachable code), with style left to Prettier. `npm run lint` is clean and CI runs it. Its first run found real faults, now fixed: the listening toggle in `AssistantView` used a global that only existed by accident, and dead variables in `openai.js`, `renderer.js` and `codingOverlay.js`. Still to add: `prettier --check`, after one formatting pass over the older files.
+  - **Status:** ESLint is in ([eslint.config.js](eslint.config.js)): the recommended rules (undefined names, unused code, unreachable code), with style left to Prettier. `npm run lint` is clean and CI runs it. Its first run found real faults, now fixed: the listening toggle in `AssistantView` used a global that only existed by accident, and dead variables in `openai.js`, `renderer.js` and `codingOverlay.js`. Prettier (pinned at 3.10.3) has formatted the whole repo once, and CI runs `prettier --check`. Markdown keeps 2-space lists through an override in `.prettierrc`, and `.prettierignore` now exists, as `AGENTS.md` already claimed. The formatting changed no screen: every view, scrolled top to bottom, plus the coding overlay, was captured before and after and compared pixel by pixel, and all were identical. The one changing area was the overlay's animated loading dots, which also differ between two runs of the same code.
 
 ---
 
@@ -500,7 +502,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - `npm test`
     - `npm audit --omit=dev --audit-level=high`
     - `electron-forge package` on Windows, macOS and Linux
-  - **Status:** the skeleton is in ([ci.yml](.github/workflows/ci.yml)): `npm ci` and `npm test` on Ubuntu, for every pull request and every push to `master` or `dev`. Its first run on GitHub passed (2026-12-17). Lint runs too (C4). Still to add: `prettier --check` (C4; the older files are not formatted yet), `npm audit` (after S5; it fails today), and packaging on three operating systems.
+  - **Status:** the skeleton is in ([ci.yml](.github/workflows/ci.yml)): `npm ci` and `npm test` on Ubuntu, for every pull request and every push to `master` or `dev`. Its first run on GitHub passed (2026-12-17). `prettier --check` and lint run too (C4). Still to add: `npm audit` (after S5; it fails today), and packaging on three operating systems.
 
 ---
 
@@ -567,11 +569,11 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 
 ## Suggested order
 
-| When | Items | Why this order |
-|---|---|---|
-| Week 1 | L1, then L2, L4, L6; commit section 0; C1, S3, S4; T2 and T4 skeletons | Measure first, then the cheapest latency wins. Less code and a safety net before the big changes. |
-| Week 2 | B3 → L3; L5 + S1 + C2 together; L12 | Cancellation unlocks speculative answers. Rendering, security and the module split touch the same code, so do them once. |
-| Week 3 | T1, then L8, L11, L14; L7, L9, L10 | Prompt, model and matching changes need the eval set. Then audio and session plumbing. |
-| Week 4 | S2, S5, L13, B1–B10 | Hardening, Electron upgrade, soak test, and the remaining bugs, each with a test. |
-| Weeks 5–6 | T3, R1–R4, U1–U5 | Latency regression guard, signed builds and auto-update, then UX. |
-| From day 1, in parallel | S6, S7 | Legal outcomes can change what ships. |
+| When                    | Items                                                                  | Why this order                                                                                                           |
+| ----------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Week 1                  | L1, then L2, L4, L6; commit section 0; C1, S3, S4; T2 and T4 skeletons | Measure first, then the cheapest latency wins. Less code and a safety net before the big changes.                        |
+| Week 2                  | B3 → L3; L5 + S1 + C2 together; L12                                    | Cancellation unlocks speculative answers. Rendering, security and the module split touch the same code, so do them once. |
+| Week 3                  | T1, then L8, L11, L14; L7, L9, L10                                     | Prompt, model and matching changes need the eval set. Then audio and session plumbing.                                   |
+| Week 4                  | S2, S5, L13, B1–B10                                                    | Hardening, Electron upgrade, soak test, and the remaining bugs, each with a test.                                        |
+| Weeks 5–6               | T3, R1–R4, U1–U5                                                       | Latency regression guard, signed builds and auto-update, then UX.                                                        |
+| From day 1, in parallel | S6, S7                                                                 | Legal outcomes can change what ships.                                                                                    |

@@ -317,7 +317,11 @@ export class CustomizeView extends LitElement {
 
     getKeybindActions() {
         return [
-            { key: 'analyzeScreen', name: 'Analyze Screen', description: 'Capture the screen and generate an answer (works from any app; a key without Ctrl or Alt works only during a session)' },
+            {
+                key: 'analyzeScreen',
+                name: 'Analyze Screen',
+                description: 'Capture the screen and generate an answer (works from any app; a key without Ctrl or Alt works only during a session)',
+            },
             { key: 'moveUp', name: 'Move Window Up', description: 'Move the app window up' },
             { key: 'moveDown', name: 'Move Window Down', description: 'Move the app window down' },
             { key: 'moveLeft', name: 'Move Window Left', description: 'Move the app window left' },
@@ -501,7 +505,10 @@ export class CustomizeView extends LitElement {
         // app, for as long as Phantom is running — breaking normal typing/scrolling elsewhere.
         // "Analyze Screen" is the one deliberate exception (documented in Settings).
         if (modifiers.length === 0 && action !== 'analyzeScreen') {
-            this.showKeybindWarning(e, `Add Ctrl, Alt, or Shift — "${mainKey}" alone would be captured everywhere, in every app, while Phantom is running.`);
+            this.showKeybindWarning(
+                e,
+                `Add Ctrl, Alt, or Shift — "${mainKey}" alone would be captured everywhere, in every app, while Phantom is running.`
+            );
             return;
         }
 
@@ -632,9 +639,13 @@ export class CustomizeView extends LitElement {
                             <option value="both">Both Speaker and Microphone</option>
                         </select>
                     </div>
-                    ${this.audioMode !== 'speaker_only' ? html`
-                        <div class="warning-callout">May cause unexpected behavior. Only change this if you know what you're doing.</div>
-                    ` : ''}
+                    ${
+                        this.audioMode !== 'speaker_only'
+                            ? html`
+                                  <div class="warning-callout">May cause unexpected behavior. Only change this if you know what you're doing.</div>
+                              `
+                            : ''
+                    }
                     <div class="form-group">
                         <label class="form-label">Image Quality</label>
                         <select class="control" .value=${this.selectedImageQuality} @change=${this.handleImageQualitySelect}>
@@ -722,20 +733,22 @@ export class CustomizeView extends LitElement {
         return html`
             <section class="surface">
                 <div class="surface-title">Keyboard Shortcuts</div>
-                ${this.getKeybindActions().map(action => html`
-                    <div class="keybind-row">
-                        <span class="keybind-name">${action.name}</span>
-                        <input
-                            type="text"
-                            class="control keybind-input"
-                            .value=${this.keybinds[action.key]}
-                            data-action=${action.key}
-                            @keydown=${this.handleKeybindInput}
-                            @focus=${this.handleKeybindFocus}
-                            readonly
-                        />
-                    </div>
-                `)}
+                ${this.getKeybindActions().map(
+                    action => html`
+                        <div class="keybind-row">
+                            <span class="keybind-name">${action.name}</span>
+                            <input
+                                type="text"
+                                class="control keybind-input"
+                                .value=${this.keybinds[action.key]}
+                                data-action=${action.key}
+                                @keydown=${this.handleKeybindInput}
+                                @focus=${this.handleKeybindFocus}
+                                readonly
+                            />
+                        </div>
+                    `
+                )}
                 ${this._keybindWarning ? html`<div class="warning-callout" style="margin-top: var(--space-sm);">${this._keybindWarning}</div>` : ''}
                 <div style="margin-top: var(--space-sm);">
                     <button class="control" style="width:auto;padding:8px 10px;" @click=${this.resetKeybinds}>Reset to defaults</button>
@@ -756,7 +769,9 @@ export class CustomizeView extends LitElement {
                         <option value="30">30 days</option>
                         <option value="90">90 days</option>
                     </select>
-                    <div class="form-help">Older sessions are deleted when Phantom starts and when History opens. Delete or export one session from History.</div>
+                    <div class="form-help">
+                        Older sessions are deleted when Phantom starts and when History opens. Delete or export one session from History.
+                    </div>
                 </div>
                 <div style="display:flex;gap:var(--space-sm);flex-wrap:wrap;">
                     <button class="danger-button" @click=${this.restoreAllSettings} ?disabled=${this.isRestoring}>
@@ -766,9 +781,11 @@ export class CustomizeView extends LitElement {
                         ${this.isClearing ? 'Clearing...' : 'Delete all data'}
                     </button>
                 </div>
-                ${this.clearStatusMessage ? html`
-                    <div class="status ${this.clearStatusType === 'success' ? 'success' : 'error'}">${this.clearStatusMessage}</div>
-                ` : ''}
+                ${
+                    this.clearStatusMessage
+                        ? html` <div class="status ${this.clearStatusType === 'success' ? 'success' : 'error'}">${this.clearStatusMessage}</div> `
+                        : ''
+                }
             </section>
         `;
     }
@@ -778,10 +795,7 @@ export class CustomizeView extends LitElement {
             <div class="unified-page">
                 <div class="unified-wrap">
                     <div class="page-title">Settings</div>
-                    ${this.renderAudioSection()}
-                    ${this.renderLanguageSection()}
-                    ${this.renderAppearanceSection()}
-                    ${this.renderKeyboardSection()}
+                    ${this.renderAudioSection()} ${this.renderLanguageSection()} ${this.renderAppearanceSection()} ${this.renderKeyboardSection()}
                     ${this.renderPrivacySection()}
                 </div>
             </div>

@@ -5,10 +5,10 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('codingBridge', {
-    onQuestionUpdate: (callback) => {
+    onQuestionUpdate: callback => {
         ipcRenderer.on('question-update', (_, data) => callback(data));
     },
-    onSolutionUpdate: (callback) => {
+    onSolutionUpdate: callback => {
         ipcRenderer.on('solution-update', (_, data) => callback(data));
     },
     close: () => ipcRenderer.send('close-coding-overlay-window'),

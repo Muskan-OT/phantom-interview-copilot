@@ -16,9 +16,9 @@ function sourceForDisplay(sources, display) {
 }
 
 // Snap presets (width × height). User can cycle between them or resize freely.
-const SNAP_COMPACT  = { width: 300,  height: 680 };
-const SNAP_MEDIUM   = { width: 460,  height: 620 };
-const SNAP_EXPANDED = { width: 760,  height: 700 };
+const SNAP_COMPACT = { width: 300, height: 680 };
+const SNAP_MEDIUM = { width: 460, height: 620 };
+const SNAP_EXPANDED = { width: 760, height: 700 };
 const MIN_WINDOW_SIZE = { width: 280, height: 220 };
 
 // Debounce timer so we don't hammer storage on every pixel of a drag.
@@ -86,7 +86,7 @@ function createWindow(sendToRenderer, geminiSessionRef) {
     });
 
     // Persist position and size whenever the user moves or resizes the window.
-    mainWindow.on('move',   () => scheduleSaveBounds(mainWindow));
+    mainWindow.on('move', () => scheduleSaveBounds(mainWindow));
     mainWindow.on('resize', () => scheduleSaveBounds(mainWindow));
 
     const { session, desktopCapturer } = require('electron');
@@ -243,93 +243,125 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
     });
 
     // Register toggle visibility shortcut
-    registerShortcut(keybinds.toggleVisibility, () => {
-        if (mainWindow.isVisible()) {
-            mainWindow.hide();
-        } else {
-            mainWindow.showInactive();
-        }
-    }, 'toggleVisibility');
+    registerShortcut(
+        keybinds.toggleVisibility,
+        () => {
+            if (mainWindow.isVisible()) {
+                mainWindow.hide();
+            } else {
+                mainWindow.showInactive();
+            }
+        },
+        'toggleVisibility'
+    );
 
     // Register toggle click-through shortcut
-    registerShortcut(keybinds.toggleClickThrough, () => {
-        mouseEventsIgnored = !mouseEventsIgnored;
-        if (mouseEventsIgnored) {
-            mainWindow.setIgnoreMouseEvents(true, { forward: true });
-            console.log('Mouse events ignored');
-        } else {
-            mainWindow.setIgnoreMouseEvents(false);
-            console.log('Mouse events enabled');
-        }
-        mainWindow.webContents.send('click-through-toggled', mouseEventsIgnored);
-    }, 'toggleClickThrough');
+    registerShortcut(
+        keybinds.toggleClickThrough,
+        () => {
+            mouseEventsIgnored = !mouseEventsIgnored;
+            if (mouseEventsIgnored) {
+                mainWindow.setIgnoreMouseEvents(true, { forward: true });
+                console.log('Mouse events ignored');
+            } else {
+                mainWindow.setIgnoreMouseEvents(false);
+                console.log('Mouse events enabled');
+            }
+            mainWindow.webContents.send('click-through-toggled', mouseEventsIgnored);
+        },
+        'toggleClickThrough'
+    );
 
     // Register next step shortcut (either starts session or takes screenshot based on view)
-    registerShortcut(keybinds.nextStep, async () => {
-        console.log('Next step shortcut triggered');
-        try {
-            // Determine the shortcut key format
-            const isMac = process.platform === 'darwin';
-            const shortcutKey = isMac ? 'cmd+enter' : 'ctrl+enter';
+    registerShortcut(
+        keybinds.nextStep,
+        async () => {
+            console.log('Next step shortcut triggered');
+            try {
+                // Determine the shortcut key format
+                const isMac = process.platform === 'darwin';
+                const shortcutKey = isMac ? 'cmd+enter' : 'ctrl+enter';
 
-            // Use the new handleShortcut function
-            mainWindow.webContents.executeJavaScript(`
+                // Use the new handleShortcut function
+                mainWindow.webContents.executeJavaScript(`
                 phantom.handleShortcut('${shortcutKey}');
             `);
-        } catch (error) {
-            console.error('Error handling next step shortcut:', error);
-        }
-    }, 'nextStep');
+            } catch (error) {
+                console.error('Error handling next step shortcut:', error);
+            }
+        },
+        'nextStep'
+    );
 
     // Register previous response shortcut
-    registerShortcut(keybinds.previousResponse, () => {
-        console.log('Previous response shortcut triggered');
-        sendToRenderer('navigate-previous-response');
-    }, 'previousResponse');
+    registerShortcut(
+        keybinds.previousResponse,
+        () => {
+            console.log('Previous response shortcut triggered');
+            sendToRenderer('navigate-previous-response');
+        },
+        'previousResponse'
+    );
 
     // Register next response shortcut
-    registerShortcut(keybinds.nextResponse, () => {
-        console.log('Next response shortcut triggered');
-        sendToRenderer('navigate-next-response');
-    }, 'nextResponse');
+    registerShortcut(
+        keybinds.nextResponse,
+        () => {
+            console.log('Next response shortcut triggered');
+            sendToRenderer('navigate-next-response');
+        },
+        'nextResponse'
+    );
 
     // Register scroll up shortcut
-    registerShortcut(keybinds.scrollUp, () => {
-        console.log('Scroll up shortcut triggered');
-        sendToRenderer('scroll-response-up');
-    }, 'scrollUp');
+    registerShortcut(
+        keybinds.scrollUp,
+        () => {
+            console.log('Scroll up shortcut triggered');
+            sendToRenderer('scroll-response-up');
+        },
+        'scrollUp'
+    );
 
     // Register scroll down shortcut
-    registerShortcut(keybinds.scrollDown, () => {
-        console.log('Scroll down shortcut triggered');
-        sendToRenderer('scroll-response-down');
-    }, 'scrollDown');
+    registerShortcut(
+        keybinds.scrollDown,
+        () => {
+            console.log('Scroll down shortcut triggered');
+            sendToRenderer('scroll-response-down');
+        },
+        'scrollDown'
+    );
 
     // Register emergency erase shortcut
-    registerShortcut(keybinds.emergencyErase, () => {
-        console.log('Emergency Erase triggered!');
-        if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.hide();
+    registerShortcut(
+        keybinds.emergencyErase,
+        () => {
+            console.log('Emergency Erase triggered!');
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.hide();
 
-            if (geminiSessionRef.current) {
-                geminiSessionRef.current.close();
-                geminiSessionRef.current = null;
+                if (geminiSessionRef.current) {
+                    geminiSessionRef.current.close();
+                    geminiSessionRef.current = null;
+                }
+
+                // Erase here rather than only asking the page: a busy or frozen page may not answer before the quit below.
+                try {
+                    storage.clearAllData();
+                } catch (error) {
+                    console.error('Emergency erase failed:', error);
+                }
+                sendToRenderer('clear-sensitive-data');
+
+                setTimeout(() => {
+                    const { app } = require('electron');
+                    app.quit();
+                }, 300);
             }
-
-            // Erase here rather than only asking the page: a busy or frozen page may not answer before the quit below.
-            try {
-                storage.clearAllData();
-            } catch (error) {
-                console.error('Emergency erase failed:', error);
-            }
-            sendToRenderer('clear-sensitive-data');
-
-            setTimeout(() => {
-                const { app } = require('electron');
-                app.quit();
-            }, 300);
-        }
-    }, 'emergencyErase');
+        },
+        'emergencyErase'
+    );
 
     // Register analyze screen shortcut (global: fires even when another app has focus)
     if (keybinds.analyzeScreen) {

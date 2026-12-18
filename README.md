@@ -36,16 +36,16 @@ API keys and all other local settings (preferences, keybinds, session history) a
 
 All shortcuts are global (they work even when Phantom isn't the focused window) and fully rebindable in **Settings**.
 
-| Action | Default (Windows/Linux) | Default (macOS) |
-|---|---|---|
-| Analyze screen | `+` (main row or numpad) | `+` (main row or numpad) |
-| Move window | `Ctrl + Arrow keys` | `Alt + Arrow keys` |
-| Toggle window visibility | `Ctrl + \` | `Cmd + \` |
-| Toggle click-through | `Ctrl + M` | `Cmd + M` |
-| Start session / next step | `Ctrl + Enter` | `Cmd + Enter` |
-| Previous / next response | `Ctrl + [` / `Ctrl + ]` | `Cmd + [` / `Cmd + ]` |
-| Scroll response up/down | `Ctrl + Shift + Up/Down` | `Cmd + Shift + Up/Down` |
-| Emergency erase (wipe & quit) | `Ctrl + Shift + E` | `Cmd + Shift + E` |
+| Action                        | Default (Windows/Linux)  | Default (macOS)          |
+| ----------------------------- | ------------------------ | ------------------------ |
+| Analyze screen                | `+` (main row or numpad) | `+` (main row or numpad) |
+| Move window                   | `Ctrl + Arrow keys`      | `Alt + Arrow keys`       |
+| Toggle window visibility      | `Ctrl + \`               | `Cmd + \`                |
+| Toggle click-through          | `Ctrl + M`               | `Cmd + M`                |
+| Start session / next step     | `Ctrl + Enter`           | `Cmd + Enter`            |
+| Previous / next response      | `Ctrl + [` / `Ctrl + ]`  | `Cmd + [` / `Cmd + ]`    |
+| Scroll response up/down       | `Ctrl + Shift + Up/Down` | `Cmd + Shift + Up/Down`  |
+| Emergency erase (wipe & quit) | `Ctrl + Shift + E`       | `Cmd + Shift + E`        |
 
 > A shortcut with no modifier key (like the default `+`) is held only while a session is running. During a session, pressing it in any other app triggers Phantom instead of typing that character. Outside a session the key types normally, so start a session with `Ctrl + Enter` (`Cmd + Enter`) first.
 

@@ -227,11 +227,13 @@ function buildAnswerSystemPrompt(profile, customPrompt) {
 
     // Feature 5: answer length instructions
     const lengthMode = currentAnswerLength || 'full';
-    const lengthInstructions = {
-        quick: 'ANSWER LENGTH MODE: quick — short everywhere, even conceptual questions: a few sentences or bullets that hit only the core point. MCQ/cognitive and coding questions are unaffected — they always follow their own rules below.',
-        full: 'ANSWER LENGTH MODE: full (DEFAULT) — for a conceptual, technical, or "explain X" question, this means genuinely thorough: several full paragraphs that actually teach the topic — the mechanism end-to-end, each key component or step named specifically, why it exists/what problem it solves, and the trade-offs or variants that matter. A 5-6 line answer to something like "explain RAG" is not acceptable at this length — that topic alone easily fills 3-4 paragraphs. MCQ/cognitive and coding questions are unaffected — they always follow their own rules below regardless of this mode.',
-        verbose: 'ANSWER LENGTH MODE: verbose — even more than full: add concrete examples, comparisons to alternatives, and edge cases/pitfalls. MCQ/cognitive and coding questions are unaffected.',
-    }[lengthMode] ||
+    const lengthInstructions =
+        {
+            quick: 'ANSWER LENGTH MODE: quick — short everywhere, even conceptual questions: a few sentences or bullets that hit only the core point. MCQ/cognitive and coding questions are unaffected — they always follow their own rules below.',
+            full: 'ANSWER LENGTH MODE: full (DEFAULT) — for a conceptual, technical, or "explain X" question, this means genuinely thorough: several full paragraphs that actually teach the topic — the mechanism end-to-end, each key component or step named specifically, why it exists/what problem it solves, and the trade-offs or variants that matter. A 5-6 line answer to something like "explain RAG" is not acceptable at this length — that topic alone easily fills 3-4 paragraphs. MCQ/cognitive and coding questions are unaffected — they always follow their own rules below regardless of this mode.',
+            verbose:
+                'ANSWER LENGTH MODE: verbose — even more than full: add concrete examples, comparisons to alternatives, and edge cases/pitfalls. MCQ/cognitive and coding questions are unaffected.',
+        }[lengthMode] ||
         'ANSWER LENGTH MODE: full (DEFAULT) — for a conceptual, technical, or "explain X" question, this means genuinely thorough: several full paragraphs that actually teach the topic. MCQ/cognitive and coding questions always follow their own rules below regardless of this mode.';
 
     return `You are a silent ghostwriter for a human candidate during ${profileLine}. You receive live transcriptions of what the OTHER person says and your job is to compose the candidate's ideal spoken response.
@@ -315,14 +317,47 @@ function isAddressedToCandidate(text) {
     // Check question/request starters FIRST — short imperative phrases like
     // "Write a C++ function" are valid questions even when under 5 words.
     const questionStarters = [
-        'what', 'how', 'why', 'when', 'where', 'who', 'which',
-        'can you', 'could you', 'would you', 'do you', 'did you',
-        'have you', 'are you', 'were you',
-        'tell me', 'explain', 'describe', 'walk me', 'talk me through',
-        'give me an', 'show me', 'write', 'implement', 'create', 'build',
-        'design', 'code', 'fix', 'solve', 'help me', 'think about',
-        'your thoughts', 'thoughts on', "what's your", 'what is your',
-        'talk about', 'what about', 'discuss', 'debug', 'refactor',
+        'what',
+        'how',
+        'why',
+        'when',
+        'where',
+        'who',
+        'which',
+        'can you',
+        'could you',
+        'would you',
+        'do you',
+        'did you',
+        'have you',
+        'are you',
+        'were you',
+        'tell me',
+        'explain',
+        'describe',
+        'walk me',
+        'talk me through',
+        'give me an',
+        'show me',
+        'write',
+        'implement',
+        'create',
+        'build',
+        'design',
+        'code',
+        'fix',
+        'solve',
+        'help me',
+        'think about',
+        'your thoughts',
+        'thoughts on',
+        "what's your",
+        'what is your',
+        'talk about',
+        'what about',
+        'discuss',
+        'debug',
+        'refactor',
     ];
     for (const starter of questionStarters) {
         if (lower.startsWith(starter)) {
@@ -347,9 +382,19 @@ function isAddressedToCandidate(text) {
 
     // Interviewer acknowledgment phrases — skip
     const skipPrefixes = [
-        /^i /i, /^we /i, /^so /i, /^as i /i,
-        /^thank/i, /^great/i, /^perfect/i, /^okay/i,
-        /^yes,/i, /^no,/i, /^right,/i, /^exactly/i, /^sure/i,
+        /^i /i,
+        /^we /i,
+        /^so /i,
+        /^as i /i,
+        /^thank/i,
+        /^great/i,
+        /^perfect/i,
+        /^okay/i,
+        /^yes,/i,
+        /^no,/i,
+        /^right,/i,
+        /^exactly/i,
+        /^sure/i,
     ];
     for (const pat of skipPrefixes) {
         if (pat.test(t)) {
@@ -368,11 +413,31 @@ function isCodingQuestion(text) {
     if (!text) return false;
     const lower = text.toLowerCase();
     const codingKeywords = [
-        'write a function', 'implement', 'code', 'algorithm', 'leetcode',
-        'binary', 'array', 'string', 'linked list', 'tree', 'graph',
-        'dynamic programming', 'sort', 'search', 'recursion', 'complexity',
-        'big o', 'data structure', 'write code', 'programming', 'debug',
-        'fix this code', 'what does this code', 'output of', 'time complexity',
+        'write a function',
+        'implement',
+        'code',
+        'algorithm',
+        'leetcode',
+        'binary',
+        'array',
+        'string',
+        'linked list',
+        'tree',
+        'graph',
+        'dynamic programming',
+        'sort',
+        'search',
+        'recursion',
+        'complexity',
+        'big o',
+        'data structure',
+        'write code',
+        'programming',
+        'debug',
+        'fix this code',
+        'what does this code',
+        'output of',
+        'time complexity',
     ];
     return codingKeywords.some(kw => lower.includes(kw));
 }
@@ -512,7 +577,9 @@ async function answerQuestion(questionText, imageBase64, imagePrompt, trace, ans
         try {
             const { notifyOverlayIfOpen } = require('./codingOverlay');
             notifyOverlayIfOpen(questionText);
-        } catch (e) { /* overlay not available */ }
+        } catch (e) {
+            /* overlay not available */
+        }
     }
 
     // Build the user message (text and/or image).
@@ -557,10 +624,16 @@ async function answerQuestion(questionText, imageBase64, imagePrompt, trace, ans
     // last one and the model would echo the previous answer. Only carry real conversation
     // history for text/voice questions, where prior turns are genuinely part of the same chat.
     const messagesForApi = imageBase64
-        ? [{ role: 'system', content: systemPrompt }, { role: 'user', content: userContent }]
+        ? [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userContent },
+          ]
         : [{ role: 'system', content: systemPrompt }, ...chatHistory.slice(0, -1), { role: 'user', content: userContent }];
 
-    console.log(`Answering with ${useClaude ? 'Claude' : ANSWER_MODEL} [length=${currentAnswerLength}]:`, questionText ? redact(questionText) : '[image]');
+    console.log(
+        `Answering with ${useClaude ? 'Claude' : ANSWER_MODEL} [length=${currentAnswerLength}]:`,
+        questionText ? redact(questionText) : '[image]'
+    );
     sendToRenderer('update-status', 'Thinking...');
 
     // Runs one answer attempt on Claude. Throws with a human-readable message on failure.
@@ -676,7 +749,9 @@ async function answerQuestion(questionText, imageBase64, imagePrompt, trace, ans
             try {
                 const { updateCodingOverlay } = require('./codingOverlay');
                 updateCodingOverlay(fullText.trim());
-            } catch (e) { /* overlay not open or not available */ }
+            } catch (e) {
+                /* overlay not open or not available */
+            }
         }
 
         console.log('Answer completed');
@@ -798,12 +873,12 @@ function addWavHeader(pcmBuffer, sampleRate = 24000, channels = 1, bitsPerSample
 
     // fmt sub-chunk
     header.write('fmt ', 12);
-    header.writeUInt32LE(16, 16);           // Subchunk1Size
-    header.writeUInt16LE(1, 20);            // AudioFormat PCM
+    header.writeUInt32LE(16, 16); // Subchunk1Size
+    header.writeUInt16LE(1, 20); // AudioFormat PCM
     header.writeUInt16LE(channels, 22);
     header.writeUInt32LE(sampleRate, 24);
     header.writeUInt32LE(sampleRate * channels * (bitsPerSample / 8), 28); // ByteRate
-    header.writeUInt16LE(channels * (bitsPerSample / 8), 32);              // BlockAlign
+    header.writeUInt16LE(channels * (bitsPerSample / 8), 32); // BlockAlign
     header.writeUInt16LE(bitsPerSample, 34);
 
     // data sub-chunk
@@ -817,9 +892,7 @@ function buildMultipartBody(wavBuffer, filename, boundary, languageCode) {
     const head = Buffer.from(
         `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: audio/wav\r\n\r\n`
     );
-    const modelPart = Buffer.from(
-        `\r\n--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\nwhisper-1\r\n`
-    );
+    const modelPart = Buffer.from(`\r\n--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\nwhisper-1\r\n`);
     const languagePart = languageCode
         ? Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="language"\r\n\r\n${languageCode}\r\n`)
         : Buffer.from('');
@@ -1160,7 +1233,10 @@ function isMeaningfulTranscript(text) {
     const t = (text || '').trim();
     if (t.length < 3) return false;
     // Strip punctuation; require at least one real word.
-    const words = t.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+    const words = t
+        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+        .split(/\s+/)
+        .filter(Boolean);
     if (words.length === 0) return false;
     return true;
 }

@@ -54,7 +54,7 @@ export class AICustomizeView extends LitElement {
                 display: inline-flex;
                 align-items: center;
                 font-size: var(--font-size-xs);
-                color: var(--success, #22C55E);
+                color: var(--success, #22c55e);
                 gap: 3px;
                 opacity: 0;
                 transition: opacity var(--transition);
@@ -153,9 +153,7 @@ export class AICustomizeView extends LitElement {
                 return;
             }
             await this._saveIntakeField('resume', result.text);
-            this._uploadStatus = result.truncated
-                ? `Loaded ${result.fileName} (trimmed to fit — it was long)`
-                : `Loaded ${result.fileName}`;
+            this._uploadStatus = result.truncated ? `Loaded ${result.fileName} (trimmed to fit — it was long)` : `Loaded ${result.fileName}`;
             this._uploadStatusIsError = false;
         } catch (error) {
             console.error('Error uploading résumé:', error);
@@ -261,7 +259,19 @@ export class AICustomizeView extends LitElement {
                         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
                             <div class="surface-title">Your Background</div>
                             <span class="save-badge ${this._saveBadgeVisible ? 'visible' : ''}">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                                <svg
+                                    xmlns="http://www.w3.org/2000/svg"
+                                    width="12"
+                                    height="12"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2.5"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                >
+                                    <polyline points="20 6 9 17 4 12" />
+                                </svg>
                                 Saved
                             </span>
                         </div>
@@ -328,7 +338,9 @@ export class AICustomizeView extends LitElement {
                                         style="width:auto;padding:4px 10px;font-size:var(--font-size-xs);"
                                         ?disabled=${this._uploadingResume}
                                         @click=${this._handleUploadResume}
-                                    >${this._uploadingResume ? 'Reading…' : 'Upload Résumé'}</button>
+                                    >
+                                        ${this._uploadingResume ? 'Reading…' : 'Upload Résumé'}
+                                    </button>
                                 </div>
                                 <textarea
                                     class="control"
@@ -337,11 +349,17 @@ export class AICustomizeView extends LitElement {
                                     .value=${intake.resume}
                                     @input=${e => this._saveIntakeField('resume', e.target.value)}
                                 ></textarea>
-                                ${this._uploadStatus ? html`
-                                    <div style="font-size:var(--font-size-xs);color:${this._uploadStatusIsError ? 'var(--danger, #EF4444)' : 'var(--success, #22C55E)'}">
-                                        ${this._uploadStatus}
-                                    </div>
-                                ` : ''}
+                                ${
+                                    this._uploadStatus
+                                        ? html`
+                                              <div
+                                                  style="font-size:var(--font-size-xs);color:${this._uploadStatusIsError ? 'var(--danger, #EF4444)' : 'var(--success, #22C55E)'}"
+                                              >
+                                                  ${this._uploadStatus}
+                                              </div>
+                                          `
+                                        : ''
+                                }
                             </div>
 
                             <!-- Key Achievements -->
@@ -358,23 +376,36 @@ export class AICustomizeView extends LitElement {
                         </div>
 
                         <!-- Custom Instructions accordion -->
-                        <div
-                            class="accordion-header"
-                            @click=${this._toggleAccordion}
-                        >
+                        <div class="accordion-header" @click=${this._toggleAccordion}>
                             <span class="accordion-header-label">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+                                <svg
+                                    xmlns="http://www.w3.org/2000/svg"
+                                    width="14"
+                                    height="14"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                >
+                                    <path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
                                 </svg>
                                 Custom Instructions (Power Users)
                             </span>
                             <svg
                                 class="accordion-chevron ${this._accordionOpen ? 'open' : ''}"
-                                xmlns="http://www.w3.org/2000/svg" width="14" height="14"
-                                viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                                xmlns="http://www.w3.org/2000/svg"
+                                width="14"
+                                height="14"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
                             >
-                                <path d="m6 9 6 6 6-6"/>
+                                <path d="m6 9 6 6 6-6" />
                             </svg>
                         </div>
                         <div class="accordion-body ${this._accordionOpen ? 'open' : ''}">
