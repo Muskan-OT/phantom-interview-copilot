@@ -28,8 +28,6 @@ let screenAnalysisHistory = [];
 let currentProfile = null;
 let currentCustomPrompt = null;
 let isInitializingSession = false;
-let currentSystemPrompt = null;
-let currentLanguage = 'en-US';
 
 // Chat answer state (history sent to the answer model for context)
 let chatHistory = [];
@@ -972,9 +970,6 @@ async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'int
         reconnectAttempts = 0;
         realtimeNonRetryable = null;
     }
-
-    currentLanguage = language || 'en-US';
-    currentSystemPrompt = buildAnswerSystemPrompt(profile, customPrompt);
 
     if (!isReconnect) {
         initializeNewSession(profile, customPrompt);

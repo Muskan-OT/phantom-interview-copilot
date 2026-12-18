@@ -2,7 +2,7 @@
 // Creates a separate always-on-top Electron window with Monaco editor
 // that shows coding questions and AI-generated solutions.
 
-const { BrowserWindow, ipcMain } = require('electron');
+const { BrowserWindow } = require('electron');
 const path = require('path');
 
 let codingOverlayWindow = null;

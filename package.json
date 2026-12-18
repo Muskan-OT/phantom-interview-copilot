@@ -9,7 +9,7 @@
         "package": "electron-forge package",
         "make": "electron-forge make",
         "publish": "electron-forge publish",
-        "lint": "echo \"No linting configured\"",
+        "lint": "eslint .",
         "test": "node --test"
     },
     "keywords": [
@@ -43,7 +43,10 @@
         "@electron-forge/plugin-auto-unpack-natives": "^7.8.1",
         "@electron-forge/plugin-fuses": "^7.8.1",
         "@electron/fuses": "^1.8.0",
+        "@eslint/js": "^9.39.5",
         "@reforged/maker-appimage": "^5.0.0",
-        "electron": "^30.0.5"
+        "electron": "^30.0.5",
+        "eslint": "^9.39.5",
+        "globals": "^17.15.0"
     }
 }

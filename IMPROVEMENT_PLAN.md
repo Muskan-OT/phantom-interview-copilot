@@ -461,6 +461,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 
 - [ ] **C4. Add linting**: S
   - **Done when:** ESLint runs with a small rule set alongside `prettier --check`, and both run in CI (T4).
+  - **Status:** ESLint is in ([eslint.config.js](eslint.config.js)): the recommended rules (undefined names, unused code, unreachable code), with style left to Prettier. `npm run lint` is clean and CI runs it. Its first run found real faults, now fixed: the listening toggle in `AssistantView` used a global that only existed by accident, and dead variables in `openai.js`, `renderer.js` and `codingOverlay.js`. Still to add: `prettier --check`, after one formatting pass over the older files.
 
 ---
 
@@ -499,7 +500,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - `npm test`
     - `npm audit --omit=dev --audit-level=high`
     - `electron-forge package` on Windows, macOS and Linux
-  - **Status:** the skeleton is in ([ci.yml](.github/workflows/ci.yml)): `npm ci` and `npm test` on Ubuntu, for every pull request and every push to `master` or `dev`. Its first run on GitHub passed (2026-12-17). Still to add: `prettier --check` and lint (C4; the older files are not formatted yet), `npm audit` (after S5; it fails today), and packaging on three operating systems.
+  - **Status:** the skeleton is in ([ci.yml](.github/workflows/ci.yml)): `npm ci` and `npm test` on Ubuntu, for every pull request and every push to `master` or `dev`. Its first run on GitHub passed (2026-12-17). Lint runs too (C4). Still to add: `prettier --check` (C4; the older files are not formatted yet), `npm audit` (after S5; it fails today), and packaging on three operating systems.
 
 ---
 

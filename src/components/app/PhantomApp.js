@@ -1,13 +1,14 @@
 import { html, css, LitElement } from '../../assets/lit-core-2.7.4.min.js';
-import { MainView } from '../views/MainView.js';
-import { CustomizeView } from '../views/CustomizeView.js';
-import { HelpView } from '../views/HelpView.js';
-import { HistoryView } from '../views/HistoryView.js';
-import { AssistantView } from '../views/AssistantView.js';
-import { OnboardingView } from '../views/OnboardingView.js';
-import { AICustomizeView } from '../views/AICustomizeView.js';
-import { FeedbackView } from '../views/FeedbackView.js';
-import { DebriefView } from '../views/DebriefView.js';
+// Each view registers its own custom element when loaded.
+import '../views/MainView.js';
+import '../views/CustomizeView.js';
+import '../views/HelpView.js';
+import '../views/HistoryView.js';
+import '../views/AssistantView.js';
+import '../views/OnboardingView.js';
+import '../views/AICustomizeView.js';
+import '../views/FeedbackView.js';
+import '../views/DebriefView.js';
 
 export class PhantomApp extends LitElement {
     static styles = css`

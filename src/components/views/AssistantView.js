@@ -582,6 +582,7 @@ export class AssistantView extends LitElement {
 
     async _toggleListening() {
         try {
+            const { ipcRenderer } = window.electron;
             const result = await ipcRenderer.invoke('toggle-listening');
             this._listening = result.listening;
         } catch (e) {
