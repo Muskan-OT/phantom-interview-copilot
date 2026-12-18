@@ -94,10 +94,10 @@ test('a session streams an answer without long frames and ends with a debrief', 
     const input = page.getByPlaceholder('Type a message...');
     await expect(input).toBeVisible();
 
-    // L5 guard: while the long answer streams, under 1 frame in 5 may take over 50 ms. Measured on the real code:
-    // 0-2 such frames a run, the browser laying out the growing answer. Rendering on every token instead of once
-    // per frame makes most frames long, and so does a render over 50 ms. Long animation frames, not long tasks:
-    // the long-task API does not count requestAnimationFrame work.
+    // L5 guard: while the long answer streams, under half the frames may take over 50 ms. The real code: 0-3% on a
+    // desktop, 22% on a CI runner that paints without a GPU. Rendering on every token instead of once per frame:
+    // 81%; a render over 50 ms: 86%. Long animation frames, not long tasks: the long-task API does not count
+    // requestAnimationFrame work.
     await page.evaluate(() => {
         window.__frames = 0;
         window.__counting = true;
@@ -121,7 +121,7 @@ test('a session streams an answer without long frames and ends with a debrief', 
     });
     const summary = `${longFrames.length} of ${frames} frames over 50 ms: [${longFrames.join(', ')}]`;
     test.info().annotations.push({ type: 'stream frames', description: summary });
-    expect(longFrames.length, summary).toBeLessThan(frames / 5);
+    expect(longFrames.length, summary).toBeLessThan(frames / 2);
 
     await page.getByRole('button', { name: 'Menu' }).click();
     await page.getByTitle('End session and get debrief').click();

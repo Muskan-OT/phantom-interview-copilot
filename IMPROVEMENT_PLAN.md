@@ -500,7 +500,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - streams a 1,500-piece answer (6,000 characters of headings, lists and code, arriving in bursts);
     - ends the session from the menu and reads the debrief;
     - checks that Claude received the question for both the answer and the debrief.
-  - **The frame check differs from the wording above.** The correct code does not meet "no frame over 50 ms": in most runs the browser's own layout of the growing answer takes 1–2 frames of 50–59 ms. The test fails when 1 frame in 5 or more goes over 50 ms. It uses long animation frames, because the long-task API does not see work inside `requestAnimationFrame`, where L5 renders. A first version built on long tasks still passed with a 60 ms render added.
+  - **The frame check differs from the wording above.** The correct code does not meet "no frame over 50 ms": in most runs the browser's own layout of the growing answer takes 1–2 frames of 50–59 ms. The test fails when half the frames or more go over 50 ms. Measured share of long frames: 0–3% for the real code on a desktop, 22% on GitHub's Linux runner (no GPU), 81% and 86% for the two regressions below. It uses long animation frames, because the long-task API does not see work inside `requestAnimationFrame`, where L5 renders. A first version built on long tasks still passed with a 60 ms render added.
   - **Checked against two regressions, both of which fail the test:**
     - a 60 ms render on every frame: 24 of 28 frames over 50 ms;
     - rendering on every token, as before L5: 62 of 77 frames over 50 ms.
