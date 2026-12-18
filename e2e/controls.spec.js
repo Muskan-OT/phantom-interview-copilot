@@ -107,8 +107,15 @@ test('every shortcut, the window buttons and the kill switch work', async () => 
     });
 
     await test.step('the minimize button minimizes the window', async () => {
+        // Counted as well as checked: without a window manager (CI's virtual screen) a window cannot be minimized.
+        await mainWindow.evaluate(w => {
+            const minimize = w.minimize.bind(w);
+            globalThis.__minimizes = 0;
+            w.minimize = () => (globalThis.__minimizes++, minimize());
+        });
         await page.getByTitle('Minimize').click();
-        await expect.poll(async () => (await windowState()).minimized).toBe(true);
+        await expect.poll(() => app.evaluate(() => globalThis.__minimizes)).toBe(1);
+        if (process.platform !== 'linux') await expect.poll(async () => (await windowState()).minimized).toBe(true);
         await mainWindow.evaluate(w => w.restore());
         await expect.poll(async () => (await windowState()).minimized).toBe(false);
     });
