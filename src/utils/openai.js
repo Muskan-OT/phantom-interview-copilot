@@ -4,20 +4,18 @@
 //   - the debrief, the Whisper fallback, macOS system audio, and the IPC handlers for all of it.
 const WebSocket = require('ws');
 const { BrowserWindow, ipcMain, net } = require('electron');
-const { spawn } = require('child_process');
-const { saveDebugAudio } = require('../audioUtils');
 const { getApiKey, getClaudeApiKey, getPreferences, updatePreference, saveSession, getSession } = require('../storage');
 const { streamClaudeScreenAnswer, describeClaudeError, checkClaudeKey, CLAUDE_MODEL } = require('./claude');
 const latency = require('./latency');
+const redact = require('./redact');
 const { resetSessionCost, addTokens, addWhisperSeconds } = require('./sessionCost');
 const { setSessionShortcuts } = require('./window');
-
-// "Mini" OpenAI models, as requested.
-// Realtime is used ONLY for live speech-to-text. The actual answers are written
-// by a capable mini chat model so they are complete, correct, and competitive.
-const REALTIME_MODEL = 'gpt-realtime-mini'; // GA realtime mini model (transcription only)
-const TRANSCRIBE_MODEL = 'gpt-4o-mini-transcribe';
-const ANSWER_MODEL = 'gpt-4.1-mini'; // smart mini model for answers + vision
+const { REALTIME_MODEL, TRANSCRIBE_MODEL, ANSWER_MODEL } = require('./openaiModels');
+const { describeOpenAIError, openAIErrorFrom } = require('./openaiErrors');
+const { isAddressedToCandidate, isCodingQuestion, isMeaningfulTranscript } = require('./questionDetection');
+const { addWavHeader, buildMultipartBody } = require('./wav');
+const { generateSessionDebrief } = require('./debrief');
+const { startMacOSAudioCapture, stopMacOSAudioCapture } = require('./macAudio');
 
 // Conversation tracking variables
 let currentSessionId = null;
@@ -83,9 +81,6 @@ let lastSpeechStop = {};
 // L4: interval that keeps the answer connection open during a session (see warmUpAnswers).
 let keepWarmTimer = null;
 
-// Audio capture variables
-let systemAudioProc = null;
-
 // Reconnection variables
 let isUserClosing = false;
 let sessionParams = null;
@@ -95,34 +90,6 @@ const MAX_RECONNECT_ATTEMPTS = 3;
 // (e.g. no billing credits), so we stop wasting reconnect attempts on it.
 let realtimeNonRetryable = null;
 const RECONNECT_DELAY = 2000;
-
-// S4: logs show only the length of what was said or answered. Set DEBUG_CONTENT=1 to log the text while debugging.
-function redact(text) {
-    return process.env.DEBUG_CONTENT ? text : `[${(text || '').length} chars]`;
-}
-
-// getAllWindows() lists the coding overlay first while it is open, so pick the main window by its page.
-// U2: an OpenAI failure in plain words, with what to do about it.
-function describeOpenAIError({ status, code, message = '' } = {}) {
-    const text = `${code || ''} ${message}`;
-    if (status === 401 || /invalid_api_key|incorrect api key/i.test(text)) {
-        return 'OpenAI rejected the API key. Check the OpenAI key on the start screen.';
-    }
-    if (/insufficient_quota|exceeded your current quota|no credits remaining/i.test(text)) {
-        return 'Your OpenAI account is out of credit. Add credit at platform.openai.com, then try again.';
-    }
-    if (status === 429) return 'OpenAI rate limit reached. Wait a few seconds and try again.';
-    if (status >= 500) return `OpenAI is having trouble (error ${status}). Try again shortly.`;
-    if (!status && /fetch failed|net::ERR_|ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT/i.test(text)) {
-        return 'Could not reach OpenAI. Check your internet connection.';
-    }
-    return status ? `OpenAI error ${status}${message ? ': ' + message : ''}` : message;
-}
-
-async function openAIErrorFrom(response) {
-    const body = await response.json().catch(() => ({}));
-    return new Error(describeOpenAIError({ status: response.status, code: body.error?.code, message: body.error?.message }));
-}
 
 // B10: a free models lookup, to tell the user at once if a key they entered does not work. It cannot see
 // an empty balance; that shows on the first answer. Returns null when the key works, otherwise the problem.
@@ -138,6 +105,7 @@ async function checkOpenAIKey(apiKey) {
     }
 }
 
+// getAllWindows() lists the coding overlay first while it is open, so pick the main window by its page.
 function sendToRenderer(channel, data) {
     const main = BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && w.webContents.getURL().endsWith('/index.html'));
     if (main) main.webContents.send(channel, data);
@@ -324,139 +292,6 @@ USER-PROVIDED CONTEXT (résumé, role, tech stack, goals — use this to speak a
 -----
 ${customPrompt || '(none provided — speak as a Generative AI Engineer specialist, per the identity rule above)'}
 -----`;
-}
-
-// Feature 2: Smart question detection
-function isAddressedToCandidate(text) {
-    const t = (text || '').trim();
-    const lower = t.toLowerCase();
-
-    // Check question/request starters FIRST — short imperative phrases like
-    // "Write a C++ function" are valid questions even when under 5 words.
-    const questionStarters = [
-        'what',
-        'how',
-        'why',
-        'when',
-        'where',
-        'who',
-        'which',
-        'can you',
-        'could you',
-        'would you',
-        'do you',
-        'did you',
-        'have you',
-        'are you',
-        'were you',
-        'tell me',
-        'explain',
-        'describe',
-        'walk me',
-        'talk me through',
-        'give me an',
-        'show me',
-        'write',
-        'implement',
-        'create',
-        'build',
-        'design',
-        'code',
-        'fix',
-        'solve',
-        'help me',
-        'think about',
-        'your thoughts',
-        'thoughts on',
-        "what's your",
-        'what is your',
-        'talk about',
-        'what about',
-        'discuss',
-        'debug',
-        'refactor',
-    ];
-    for (const starter of questionStarters) {
-        if (lower.startsWith(starter)) {
-            console.log('[SmartQ] Answering (question starter):', redact(t));
-            return true;
-        }
-    }
-
-    // Ends with a question mark — always answer
-    if (t.endsWith('?')) {
-        console.log('[SmartQ] Answering (ends with ?):', redact(t));
-        return true;
-    }
-
-    const words = t.split(/\s+/).filter(Boolean);
-
-    // Very short phrases without a question mark or known starter — skip
-    if (words.length < 5) {
-        console.log('[SmartQ] Skipped (too short, no ?):', redact(t));
-        return false;
-    }
-
-    // Interviewer acknowledgment phrases — skip
-    const skipPrefixes = [
-        /^i /i,
-        /^we /i,
-        /^so /i,
-        /^as i /i,
-        /^thank/i,
-        /^great/i,
-        /^perfect/i,
-        /^okay/i,
-        /^yes,/i,
-        /^no,/i,
-        /^right,/i,
-        /^exactly/i,
-        /^sure/i,
-    ];
-    for (const pat of skipPrefixes) {
-        if (pat.test(t)) {
-            console.log('[SmartQ] Skipped (acknowledgment):', redact(t));
-            return false;
-        }
-    }
-
-    // Ambiguous — answer by default
-    console.log('[SmartQ] Answering (ambiguous, defaulting true):', redact(t));
-    return true;
-}
-
-// Feature 3: Coding question detection
-function isCodingQuestion(text) {
-    if (!text) return false;
-    const lower = text.toLowerCase();
-    const codingKeywords = [
-        'write a function',
-        'implement',
-        'code',
-        'algorithm',
-        'leetcode',
-        'binary',
-        'array',
-        'string',
-        'linked list',
-        'tree',
-        'graph',
-        'dynamic programming',
-        'sort',
-        'search',
-        'recursion',
-        'complexity',
-        'big o',
-        'data structure',
-        'write code',
-        'programming',
-        'debug',
-        'fix this code',
-        'what does this code',
-        'output of',
-        'time complexity',
-    ];
-    return codingKeywords.some(kw => lower.includes(kw));
 }
 
 // L4: at session start, open the connection and fill OpenAI's prompt cache with the system prompt,
@@ -794,130 +629,7 @@ function replaced(trace) {
     return { success: false, aborted: true, error: 'Replaced by a newer question' };
 }
 
-// Feature 6: Session debrief generation. Returns null when there is nothing to debrief and throws on API errors.
-async function generateSessionDebrief(convHistory, screenHistory, profile) {
-    if (!convHistory?.length && !screenHistory?.length) {
-        return null;
-    }
-
-    const apiKey = getApiKey();
-    const claudeApiKey = getClaudeApiKey();
-    if (!apiKey && !claudeApiKey) throw new Error('Add an OpenAI or Claude API key to get a debrief');
-
-    // Build a readable transcript
-    let transcript = '';
-    for (const turn of convHistory || []) {
-        if (turn.transcription) transcript += `Q: ${turn.transcription}\n`;
-        if (turn.ai_response) transcript += `A: ${turn.ai_response}\n\n`;
-    }
-    if (screenHistory && screenHistory.length > 0) {
-        transcript += '\n--- Screen Analysis Sessions ---\n';
-        for (const entry of screenHistory) {
-            if (entry.prompt) transcript += `Screen prompt: ${entry.prompt}\n`;
-            if (entry.response) transcript += `Analysis: ${entry.response}\n\n`;
-        }
-    }
-
-    const systemPrompt = `You are a post-interview coach. Analyze this session transcript and generate a structured debrief. Be specific, constructive, and actionable. Format your response exactly as requested.`;
-
-    const userPrompt = `Analyze this ${profile || 'interview'} session and produce a debrief in this exact format:
-
-## Session Summary
-(2-3 sentence overview of the session)
-
-## Questions Asked
-(bulleted list of topics/questions covered)
-
-## Performance Highlights
-(what went well — be specific)
-
-## Areas to Improve
-(specific gaps or weak answers)
-
-## Topics to Study
-(concrete study recommendations with priorities)
-
-## Next Steps
-(actionable 3-5 items)
-
----
-
-SESSION TRANSCRIPT:
-${transcript}`;
-
-    if (!apiKey) {
-        try {
-            const result = await streamClaudeScreenAnswer({ apiKey: claudeApiKey, systemPrompt, history: [], prompt: userPrompt, onText: () => {} });
-            return result.text.trim() || null;
-        } catch (error) {
-            throw new Error(describeClaudeError(error));
-        }
-    }
-
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-            Authorization: `Bearer ${apiKey}`,
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-            model: ANSWER_MODEL,
-            stream: false,
-            temperature: 0.7,
-            max_tokens: 1500,
-            messages: [
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: userPrompt },
-            ],
-        }),
-    });
-
-    if (!response.ok) throw await openAIErrorFrom(response);
-
-    const json = await response.json();
-    console.log('Session debrief generated');
-    return json.choices?.[0]?.message?.content?.trim() || null;
-}
-
 // ============ Feature 4: Whisper fallback ============
-
-function addWavHeader(pcmBuffer, sampleRate = 24000, channels = 1, bitsPerSample = 16) {
-    const dataSize = pcmBuffer.length;
-    const header = Buffer.alloc(44);
-
-    // RIFF chunk
-    header.write('RIFF', 0);
-    header.writeUInt32LE(dataSize + 36, 4);
-    header.write('WAVE', 8);
-
-    // fmt sub-chunk
-    header.write('fmt ', 12);
-    header.writeUInt32LE(16, 16); // Subchunk1Size
-    header.writeUInt16LE(1, 20); // AudioFormat PCM
-    header.writeUInt16LE(channels, 22);
-    header.writeUInt32LE(sampleRate, 24);
-    header.writeUInt32LE(sampleRate * channels * (bitsPerSample / 8), 28); // ByteRate
-    header.writeUInt16LE(channels * (bitsPerSample / 8), 32); // BlockAlign
-    header.writeUInt16LE(bitsPerSample, 34);
-
-    // data sub-chunk
-    header.write('data', 36);
-    header.writeUInt32LE(dataSize, 40);
-
-    return Buffer.concat([header, pcmBuffer]);
-}
-
-function buildMultipartBody(wavBuffer, filename, boundary, languageCode) {
-    const head = Buffer.from(
-        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: audio/wav\r\n\r\n`
-    );
-    const modelPart = Buffer.from(`\r\n--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\nwhisper-1\r\n`);
-    const languagePart = languageCode
-        ? Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="language"\r\n\r\n${languageCode}\r\n`)
-        : Buffer.from('');
-    const closing = Buffer.from(`--${boundary}--\r\n`);
-    return Buffer.concat([head, wavBuffer, modelPart, languagePart, closing]);
-}
 
 function clearPendingAudio() {
     for (const u of utterances.values()) clearTimeout(u.timer);
@@ -1355,19 +1067,6 @@ function handleRealtimeMessage(message, session) {
     }
 }
 
-// Junk transcripts the model hallucinates on silence/noise — ignore them.
-function isMeaningfulTranscript(text) {
-    const t = (text || '').trim();
-    if (t.length < 3) return false;
-    // Strip punctuation; require at least one real word.
-    const words = t
-        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-        .split(/\s+/)
-        .filter(Boolean);
-    if (words.length === 0) return false;
-    return true;
-}
-
 function queueTranscription(text) {
     // Feature 2: Smart question detection — skip filler and speech not addressed to the candidate
     if (!isMeaningfulTranscript(text) || !isAddressedToCandidate(text)) {
@@ -1430,96 +1129,18 @@ async function attemptReconnect() {
     return false;
 }
 
-// ============ macOS system audio capture ============
-
-function killExistingSystemAudioDump() {
-    return new Promise(resolve => {
-        const killProc = spawn('pkill', ['-f', 'SystemAudioDump'], { stdio: 'ignore' });
-        killProc.on('close', () => resolve());
-        killProc.on('error', () => resolve());
-        setTimeout(() => {
-            killProc.kill();
-            resolve();
-        }, 2000);
-    });
-}
-
-async function startMacOSAudioCapture(sessionRef) {
-    if (process.platform !== 'darwin') return false;
-    await killExistingSystemAudioDump();
-
-    const { app } = require('electron');
-    const path = require('path');
-
-    let systemAudioPath;
-    if (app.isPackaged) {
-        systemAudioPath = path.join(process.resourcesPath, 'SystemAudioDump');
-    } else {
-        systemAudioPath = path.join(__dirname, '../assets', 'SystemAudioDump');
-    }
-
-    systemAudioProc = spawn(systemAudioPath, [], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env } });
-    if (!systemAudioProc.pid) {
-        console.error('Failed to start SystemAudioDump');
-        return false;
-    }
-
-    const SAMPLE_RATE = 24000;
-    const BYTES_PER_SAMPLE = 2;
-    const CHANNELS = 2;
-    const CHUNK_SIZE = SAMPLE_RATE * BYTES_PER_SAMPLE * CHANNELS * 0.1;
-
-    let audioBuffer = Buffer.alloc(0);
-
-    systemAudioProc.stdout.on('data', data => {
-        audioBuffer = Buffer.concat([audioBuffer, data]);
-        while (audioBuffer.length >= CHUNK_SIZE) {
-            const chunk = audioBuffer.slice(0, CHUNK_SIZE);
-            audioBuffer = audioBuffer.slice(CHUNK_SIZE);
-            const monoChunk = CHANNELS === 2 ? convertStereoToMono(chunk) : chunk;
-            const base64Data = monoChunk.toString('base64');
-            if (sessionRef.current) sendSpeakerAudio(sessionRef.current, base64Data);
-            if (process.env.DEBUG_AUDIO) saveDebugAudio(monoChunk, 'system_audio');
-        }
-        const maxBufferSize = SAMPLE_RATE * BYTES_PER_SAMPLE * 1;
-        if (audioBuffer.length > maxBufferSize) {
-            audioBuffer = audioBuffer.slice(-maxBufferSize);
-        }
-    });
-
-    systemAudioProc.stderr.on('data', data => console.error('SystemAudioDump stderr:', data.toString()));
-    systemAudioProc.on('close', () => {
-        systemAudioProc = null;
-    });
-    systemAudioProc.on('error', err => {
-        console.error('SystemAudioDump process error:', err);
-        systemAudioProc = null;
-    });
-
-    return true;
-}
-
-function convertStereoToMono(stereoBuffer) {
-    const samples = stereoBuffer.length / 4;
-    const monoBuffer = Buffer.alloc(samples * 2);
-    for (let i = 0; i < samples; i++) {
-        const leftSample = stereoBuffer.readInt16LE(i * 4);
-        monoBuffer.writeInt16LE(leftSample, i * 2);
-    }
-    return monoBuffer;
-}
-
-function stopMacOSAudioCapture() {
-    if (systemAudioProc) {
-        systemAudioProc.kill('SIGTERM');
-        systemAudioProc = null;
-    }
-}
-
 // ============ IPC handlers ============
 
 function setupSessionIpcHandlers(sessionRef) {
     global.liveSessionRef = sessionRef;
+
+    // Captured audio, from the page or from SystemAudioDump: dropped while listening is paused, held while live
+    // listening connects.
+    function receiveAudio(source, base64) {
+        if (!listeningEnabled) return;
+        const session = sessionRef.current || (sessionParams && heldAudioSink);
+        if (session) (source === 'mic' ? sendMicAudio : sendSpeakerAudio)(session, base64);
+    }
     latency.setupLatencyIpc();
 
     ipcMain.handle('start-live-listening', async (event, apiKey, customPrompt, profile = 'interview', language = 'en-US') => {
@@ -1548,9 +1169,7 @@ function setupSessionIpcHandlers(sessionRef) {
         const [port] = event.ports;
         if (!port) return;
         if (source !== 'speaker' && source !== 'mic') return port.close();
-        const send = source === 'mic' ? sendMicAudio : sendSpeakerAudio;
         port.on('message', ({ data }) => {
-            if (!listeningEnabled) return;
             const pcm =
                 data instanceof ArrayBuffer
                     ? Buffer.from(data)
@@ -1558,8 +1177,7 @@ function setupSessionIpcHandlers(sessionRef) {
                       ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
                       : null;
             if (!pcm || !pcm.length || pcm.length > 96000 || pcm.length % 2) return; // at most 1 s, whole samples
-            const session = sessionRef.current || (sessionParams && heldAudioSink); // still connecting: hold it
-            if (session) send(session, pcm.toString('base64'));
+            receiveAudio(source, pcm.toString('base64'));
         });
         port.start();
     });
@@ -1610,7 +1228,7 @@ function setupSessionIpcHandlers(sessionRef) {
             return { success: false, error: 'macOS audio capture only available on macOS' };
         }
         try {
-            const success = await startMacOSAudioCapture(sessionRef);
+            const success = await startMacOSAudioCapture(base64 => receiveAudio('speaker', base64));
             return { success };
         } catch (error) {
             return { success: false, error: error.message };
@@ -1763,20 +1381,12 @@ module.exports = {
     saveConversationTurn,
     getCurrentSessionData,
     generateAnswer,
-    generateSessionDebrief,
-    killExistingSystemAudioDump,
-    startMacOSAudioCapture,
-    convertStereoToMono,
-    stopMacOSAudioCapture,
     setupSessionIpcHandlers,
     // exported for unit tests
-    isAddressedToCandidate,
-    isMeaningfulTranscript,
     readChatStream,
     queueTranscription,
     handleRealtimeMessage,
     OpenAIRealtimeSession,
     sendSpeakerAudio,
     sendMicAudio,
-    describeOpenAIError,
 };

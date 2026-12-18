@@ -43,16 +43,19 @@ require.cache[electronPath] = {
         net: { fetch: (...args) => globalThis.fetch(...args) },
     },
 };
-const {
-    isAddressedToCandidate,
-    isMeaningfulTranscript,
-    readChatStream,
-    generateSessionDebrief,
-    sendSpeakerAudio,
-    sendMicAudio,
-    describeOpenAIError,
-    setupSessionIpcHandlers,
-} = require('./openai');
+// C2: SystemAudioDump runs only on macOS, so the test stands in for the capture and hands chunks to the app itself.
+let macOnAudio = null;
+const macAudioPath = require.resolve('./macAudio');
+require.cache[macAudioPath] = {
+    id: macAudioPath,
+    filename: macAudioPath,
+    loaded: true,
+    exports: { startMacOSAudioCapture: async onAudio => ((macOnAudio = onAudio), true), stopMacOSAudioCapture: () => {} },
+};
+const { readChatStream, sendSpeakerAudio, sendMicAudio, setupSessionIpcHandlers } = require('./openai');
+const { isAddressedToCandidate, isMeaningfulTranscript } = require('./questionDetection');
+const { generateSessionDebrief } = require('./debrief');
+const { describeOpenAIError } = require('./openaiErrors');
 const storage = require('../storage');
 
 test.after(() => fs.rmSync(home, { recursive: true, force: true }));
@@ -267,4 +270,24 @@ test('a Claude-only session answers with the profile and CV it was started with 
     const fallback = await ask();
     assert.match(fallback, /a live conversation/);
     assert.doesNotMatch(fallback, /Acme|\[object/);
+});
+
+test('macOS system audio is not sent while listening is paused, like the page capture', async t => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    t.after(() => Object.defineProperty(process, 'platform', platform));
+    const sent = [];
+    setupSessionIpcHandlers({ current: { sendAudio: b64 => sent.push(b64) } });
+    await handlers.get('set-listening')(null, { enabled: false }); // also clears audio left by earlier tests
+    await handlers.get('set-listening')(null, { enabled: true });
+    assert.deepStrictEqual(await handlers.get('start-macos-audio')(), { success: true });
+
+    macOnAudio('AAAA');
+    assert.deepStrictEqual(sent, ['AAAA']);
+    await handlers.get('set-listening')(null, { enabled: false });
+    macOnAudio('BBBB');
+    assert.deepStrictEqual(sent, ['AAAA'], 'paused: not sent');
+    await handlers.get('set-listening')(null, { enabled: true });
+    macOnAudio('CCCC');
+    assert.deepStrictEqual(sent, ['AAAA', 'CCCC']);
 });
