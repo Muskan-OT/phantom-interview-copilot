@@ -476,6 +476,7 @@ export class PhantomApp extends LitElement {
         _storageLoaded: { state: true },
         _updateAvailable: { state: true },
         _whisperDownloading: { state: true },
+        _sessionCost: { state: true },
         _debriefData: { state: true },
         _debriefSessionId: { state: true },
         _debriefLoading: { state: true },
@@ -507,6 +508,7 @@ export class PhantomApp extends LitElement {
         this._timerInterval = null;
         this._updateAvailable = false;
         this._whisperDownloading = false;
+        this._sessionCost = null;
         this._localVersion = '';
         this._debriefData = null;
         this._debriefSessionId = null;
@@ -566,6 +568,9 @@ export class PhantomApp extends LitElement {
             ipcRenderer.on('question-heard', (_, text) => {
                 this.heardQuestion = text;
             });
+            ipcRenderer.on('session-cost', (_, total) => {
+                this._sessionCost = total;
+            });
             ipcRenderer.on('click-through-toggled', (_, isEnabled) => {
                 this._isClickThrough = isEnabled;
             });
@@ -599,6 +604,7 @@ export class PhantomApp extends LitElement {
             ipcRenderer.removeAllListeners('reconnect-failed');
             ipcRenderer.removeAllListeners('whisper-downloading');
             ipcRenderer.removeAllListeners('debrief-ready');
+            ipcRenderer.removeAllListeners('session-cost');
         }
     }
 
@@ -915,6 +921,7 @@ export class PhantomApp extends LitElement {
                         .responses=${this.responses}
                         .currentResponseIndex=${this.currentResponseIndex}
                         .heardQuestion=${this.heardQuestion}
+                        .sessionCost=${this._sessionCost}
                         .selectedProfile=${this.selectedProfile}
                         .onSendText=${msg => this.handleSendText(msg)}
                         .shouldAnimateResponse=${this.shouldAnimateResponse}

@@ -27,8 +27,9 @@ require.cache[claudePath] = {
         },
     },
 };
-// B2: just enough Electron to register the IPC handlers and answer with no window open.
+// B2: just enough Electron to register the IPC handlers and answer with no window open. A test may add a window.
 const handlers = new Map();
+const windows = [];
 const electronPath = require.resolve('electron');
 require.cache[electronPath] = {
     id: electronPath,
@@ -36,7 +37,7 @@ require.cache[electronPath] = {
     loaded: true,
     exports: {
         app: { isPackaged: true },
-        BrowserWindow: { getAllWindows: () => [] },
+        BrowserWindow: { getAllWindows: () => windows },
         globalShortcut: { register: () => true, unregister: () => {}, unregisterAll: () => {} },
         ipcMain: { handle: (channel, fn) => handlers.set(channel, fn), on: (channel, fn) => handlers.set(channel, fn) },
         net: { fetch: (...args) => globalThis.fetch(...args) },
@@ -210,6 +211,39 @@ test('an entered key is checked with one free call, and problems come back in pl
     assert.strictEqual((await check('openai', '   ')).ok, false);
     assert.strictEqual((await check('openai', 'x'.repeat(501))).ok, false);
     assert.strictEqual(urls.length, 3);
+});
+
+test('the session cost counts an OpenAI answer from its usage block, cached input at the cached price (U3)', async t => {
+    storage.initializeStorage();
+    storage.setApiKey('fake-openai-key');
+    storage.setClaudeApiKey('');
+    setupGeminiIpcHandlers({ current: null });
+    const sent = [];
+    windows.push({
+        isDestroyed: () => false,
+        webContents: { getURL: () => 'file:///app/index.html', send: (channel, data) => sent.push([channel, data]) },
+    });
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async () =>
+        new Response(
+            streamOf([
+                'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n',
+                'data: {"choices":[],"usage":{"prompt_tokens":5000,"completion_tokens":200,"prompt_tokens_details":{"cached_tokens":4000}}}\n\n',
+                'data: [DONE]\n\n',
+            ])
+        );
+    t.after(() => {
+        globalThis.fetch = realFetch;
+        windows.length = 0;
+        storage.setApiKey('');
+    });
+
+    await handlers.get('start-new-session')(null, 'interview', '');
+    await handlers.get('send-text-message')(null, 'What is a closure?');
+    const costs = sent.filter(([channel]) => channel === 'session-cost').map(([, total]) => total);
+    assert.deepStrictEqual(costs[0], { tokens: 0, cost: 0 }, 'a new session starts at zero');
+    assert.strictEqual(costs.at(-1).tokens, 5200);
+    assert.ok(Math.abs(costs.at(-1).cost - (1000 * 0.4 + 4000 * 0.1 + 200 * 1.6) / 1e6) < 1e-12, String(costs.at(-1).cost));
 });
 
 test('a Claude-only session answers with the profile and CV it was started with (B2)', async () => {

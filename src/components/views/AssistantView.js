@@ -112,12 +112,24 @@ export class AssistantView extends LitElement {
 
         /* ── Status indicator pill ── */
 
+        .status-row {
+            display: flex;
+            align-items: center;
+            gap: var(--space-sm);
+            margin: 6px var(--space-md) 0 var(--space-md);
+        }
+
+        .session-cost {
+            font-size: 11px;
+            color: var(--text-muted);
+            white-space: nowrap;
+        }
+
         .status-pill {
             display: flex;
             align-items: center;
             gap: 6px;
-            align-self: flex-end;
-            margin: 6px var(--space-md) 0 var(--space-md);
+            margin-left: auto;
             padding: 3px 9px;
             border-radius: 999px;
             border: 1px solid var(--border);
@@ -603,6 +615,7 @@ export class AssistantView extends LitElement {
         responses: { type: Array },
         currentResponseIndex: { type: Number },
         heardQuestion: { type: String },
+        sessionCost: { type: Object },
         selectedProfile: { type: String },
         onSendText: { type: Function },
         shouldAnimateResponse: { type: Boolean },
@@ -1000,18 +1013,39 @@ export class AssistantView extends LitElement {
         }
     }
 
+    // U3: shown once the session has made a billed call.
+    _renderSessionCost() {
+        const total = this.sessionCost;
+        if (!total || !(total.cost > 0)) return '';
+        const cost = total.cost < 0.01 ? total.cost.toFixed(3) : total.cost.toFixed(2);
+        const tokens = total.tokens < 1000 ? total.tokens : `${(total.tokens / 1000).toFixed(1)}k`;
+        return html`<span
+            class="session-cost"
+            title="Estimated cost of this session, from the token counts OpenAI and Anthropic report. Answers cut off by a newer question are not counted."
+            >~$${cost} · ${tokens} tokens</span
+        >`;
+    }
+
     render() {
         const hasMultipleResponses = this.responses.length > 1;
         const hasResponses = this.responses.length > 0;
         const isThinking = this.isAnalyzing;
+        const cost = this._renderSessionCost();
 
         return html`
             ${
-                hasResponses
+                hasResponses || cost
                     ? html`
-                          <div class="status-pill">
-                              <span class="status-dot ${isThinking ? 'thinking' : ''}"></span>
-                              ${isThinking ? 'Thinking...' : 'Listening'}
+                          <div class="status-row">
+                              ${cost}
+                              ${
+                                  hasResponses
+                                      ? html`<div class="status-pill">
+                                            <span class="status-dot ${isThinking ? 'thinking' : ''}"></span>
+                                            ${isThinking ? 'Thinking...' : 'Listening'}
+                                        </div>`
+                                      : ''
+                              }
                           </div>
                       `
                     : ''

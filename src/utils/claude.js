@@ -80,6 +80,8 @@ async function streamClaudeScreenAnswer({ apiKey, systemPrompt, history, prompt,
         usage: {
             input: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0),
             cached: u.cache_read_input_tokens || 0,
+            cacheWrite: u.cache_creation_input_tokens || 0,
+            output: u.output_tokens || 0,
         },
     };
 }

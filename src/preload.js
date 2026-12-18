@@ -66,6 +66,7 @@ const ON = new Set([
     'save-session-context',
     'scroll-response-down',
     'scroll-response-up',
+    'session-cost',
     'update-response',
     'update-status',
     'whisper-downloading',

@@ -106,6 +106,12 @@ test('a session streams an answer without long frames and ends with a debrief', 
     test.info().annotations.push({ type: 'stream frames', description: summary });
     expect(longFrames.length, summary).toBeLessThan(frames / 2);
 
+    // U3: the live bar shows what the answer cost. The stand-in reports 10 input tokens and one output token per
+    // piece, at Claude Opus 5 prices ($5 and $25 per million).
+    const pieces = answerDeltas().length;
+    const cost = ((10 * 5 + pieces * 25) / 1e6).toFixed(2);
+    await expect(page.getByText(`~$${cost} · ${((10 + pieces) / 1000).toFixed(1)}k tokens`)).toBeVisible();
+
     await page.getByRole('button', { name: 'Menu' }).click();
     await page.getByTitle('End session and get debrief').click();
     await expect(page.getByText('The candidate answered clearly.')).toBeVisible({ timeout: 30000 });

@@ -12,6 +12,7 @@ const { saveDebugAudio } = require('../audioUtils');
 const { getApiKey, getClaudeApiKey, getPreferences, updatePreference, saveSession, getSession } = require('../storage');
 const { streamClaudeScreenAnswer, describeClaudeError, checkClaudeKey, CLAUDE_MODEL } = require('./claude');
 const latency = require('./latency');
+const { resetSessionCost, addTokens, addWhisperSeconds } = require('./sessionCost');
 const { setSessionShortcuts } = require('./window');
 
 // "Mini" OpenAI models, as requested.
@@ -147,8 +148,13 @@ function sendToRenderer(channel, data) {
 
 // ============ Conversation management ============
 
+// U3: the session's running cost estimate goes to the live bar after every billed call.
+const showCost = total => sendToRenderer('session-cost', total);
+const openAIUsage = u => u && { input: u.prompt_tokens || 0, cached: u.prompt_tokens_details?.cached_tokens || 0, output: u.completion_tokens || 0 };
+
 function initializeNewSession(profile = null, customPrompt = null) {
     currentSessionId = Date.now().toString();
+    showCost(resetSessionCost());
     conversationHistory = [];
     screenAnalysisHistory = [];
     chatHistory = [];
@@ -473,7 +479,8 @@ function warmUpAnswers(apiKey) {
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: ANSWER_MODEL, max_tokens: 1, messages }),
     })
-        .then(res => res.text())
+        .then(res => res.json())
+        .then(json => showCost(addTokens(ANSWER_MODEL, openAIUsage(json.usage))))
         .catch(e => console.warn('Answer warm-up failed:', e.message));
 
     // OpenAI closes idle connections after roughly 30 s (stayed open at 15 and 25 s, closed at 35 s),
@@ -698,7 +705,7 @@ async function answerQuestion(questionText, imageBase64, imagePrompt, trace, ans
         return {
             text,
             model: ANSWER_MODEL,
-            usage: usage && { input: usage.prompt_tokens, cached: usage.prompt_tokens_details?.cached_tokens },
+            usage: openAIUsage(usage),
         };
     };
 
@@ -734,6 +741,7 @@ async function answerQuestion(questionText, imageBase64, imagePrompt, trace, ans
                 if (trace) Object.assign(trace, { provider: attempt.name, usage: result.usage });
                 fullText = result.text;
                 answerModel = result.model || (attempt.name === 'Claude' ? CLAUDE_MODEL : ANSWER_MODEL);
+                showCost(addTokens(answerModel, result.usage));
                 lastError = null;
                 break;
             } catch (error) {
@@ -997,6 +1005,7 @@ async function whisperFallback(audioChunks) {
         }
 
         const json = await response.json();
+        showCost(addWhisperSeconds(pcmBuffer.length / 48000)); // 24 kHz, 16-bit mono
         const transcript = (json.text || '').trim();
 
         if (transcript) {
@@ -1186,6 +1195,9 @@ function handleRealtimeMessage(message, session) {
         }
 
         case 'conversation.item.input_audio_transcription.completed': {
+            if (message.usage?.type === 'tokens') {
+                showCost(addTokens(TRANSCRIBE_MODEL, { input: message.usage.input_tokens || 0, output: message.usage.output_tokens || 0 }));
+            }
             partialTranscripts.delete(message.item_id);
             const text = (message.transcript || '').trim();
             const u = utterances.get(message.item_id);

@@ -583,8 +583,22 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - Tests are in [openai.test.js](src/utils/openai.test.js) and [claude.test.js](src/utils/claude.test.js).
     - Checked in the real app with a stubbed network: an invalid key, no credit and a dropped connection each showed the matching message.
 
-- [ ] **U3. Session cost meter**: M
+- [x] **U3. Session cost meter**: M · done
   - **Done when:** The assistant view shows tokens and estimated cost for the current session, using the usage fields both APIs return.
+  - **Status:** Done on `dev`. Once the session has made a billed call, the live view shows, for example, `~$0.04 · 12.3k tokens` at the top left, beside the Listening pill. Hovering it says it is an estimate. It started in the top bar, but at the default 300 px width it covered the profile name and pushed the timer and `[hide]` off the edge.
+    - Counted, from the usage each API returns ([sessionCost.js](src/utils/sessionCost.js)):
+      - answers on `gpt-4.1-mini`, with cached input at the cached price;
+      - Claude answers, with cache writes and cache reads at their own prices;
+      - the OpenAI warm-up at session start;
+      - each transcript from `gpt-4o-mini-transcribe`;
+      - the Whisper fallback, by the minute.
+    - Prices are standard tier, from OpenAI's and Anthropic's price pages on 2026-12-18, in one table in `sessionCost.js`. They need updating when prices change. A Claude refusal fallback is priced as Claude Opus 5, which no fallback model exceeds.
+    - Not counted:
+      - answers cut off by a newer question, because a cut-off stream reports no usage (they still cost their input tokens);
+      - the debrief, which runs after the session ends;
+      - the realtime model, which only transcribes (`create_response: false`), so it should bill no responses.
+    - Tests: [sessionCost.test.js](src/utils/sessionCost.test.js) for the arithmetic, [openai.test.js](src/utils/openai.test.js) for an OpenAI answer's usage reaching the window, and [app.spec.js](e2e/app.spec.js) for the label after a Claude answer in the real app. They fail if cached tokens are ignored or if answers stop being counted.
+    - **Still to check in a real session:** that the session's total matches the providers' usage pages, and that OpenAI's transcript events carry a usage block. If they don't, transcription is not counted.
 
 - [x] **U4. Formatted debrief and History**: S · needs S1
   - **Why:** History is plain text for now on purpose (see S1).
