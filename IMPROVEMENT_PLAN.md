@@ -575,8 +575,9 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - **Why:** Today there is only a banner linking to GitHub releases, triggered by `package.json` on `master`.
   - **Done when:** The app updates itself from signed, published releases.
 
-- [ ] **R4. Release hygiene**: S
+- [ ] **R4. Release hygiene**: S · needs the owner for the release itself
   - **Done when:** Every release has a git tag and a `CHANGELOG.md` entry, and the version in `package.json` matches the tag.
+  - **Status:** [CHANGELOG.md](CHANGELOG.md) is written: 0.7.0 (the first version here) and an Unreleased section for everything on `dev`, in plain words. The repository has no tags yet. Left for the owner: choose the next version number, set it in `package.json`, rename Unreleased to it, merge to `master`, and tag it (`git tag v0.8.0 && git push origin v0.8.0`, for example). Tagging 0.7.0 needs the owner too: the first commit on `master` is the likely point.
 
 ---
 
