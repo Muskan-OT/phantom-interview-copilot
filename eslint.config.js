@@ -15,7 +15,7 @@ module.exports = [
     },
     {
         // Page code: Lit components and helpers load as ES modules in the sandboxed window.
-        files: ['src/components/**/*.js', 'src/utils/safeMarkdown.js', 'src/utils/sessionMarkdown.js'],
+        files: ['src/components/**/*.js', 'src/utils/safeMarkdown.js', 'src/utils/sessionMarkdown.js', 'src/utils/version.js'],
         languageOptions: { sourceType: 'module', globals: { ...globals.browser, phantom: 'readonly' } },
     },
     {
