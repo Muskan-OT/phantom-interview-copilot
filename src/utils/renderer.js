@@ -117,12 +117,12 @@ loadPreferencesCache();
 
 // L10: returns as soon as the request is sent, without waiting for live listening to connect, so capture and the
 // live view start meanwhile. Main sets up the session (profile, CV, history) before it handles any later message.
-async function initializeGemini(profile = 'interview', language = 'en-US') {
+async function startLiveListening(profile = 'interview', language = 'en-US') {
     const apiKey = await storage.getApiKey();
     if (apiKey) {
         const prefs = await storage.getPreferences();
         ipcRenderer
-            .invoke('initialize-gemini', apiKey, prefs.customPrompt || '', profile, language)
+            .invoke('start-live-listening', apiKey, prefs.customPrompt || '', profile, language)
             .then(success => phantom.setStatus(success ? 'Live' : 'error'));
     }
 }
@@ -547,7 +547,7 @@ function stopCapture() {
     offscreenContext = null;
 }
 
-// Send text message to Gemini
+// Send a typed question
 async function sendTextMessage(text) {
     if (!text || text.trim().length === 0) {
         console.warn('Cannot send empty text message');
@@ -960,7 +960,7 @@ const phantom = {
     updateCurrentResponse: response => phantomApp.updateCurrentResponse(response),
 
     // Core functionality
-    initializeGemini,
+    startLiveListening,
     initializeCloud,
     initializeLocal,
     startCapture,

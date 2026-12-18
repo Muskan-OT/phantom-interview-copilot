@@ -4,16 +4,16 @@ if (require('electron-squirrel-startup')) {
 
 const { app, BrowserWindow, shell, ipcMain } = require('electron');
 const { createWindow, updateGlobalShortcuts } = require('./utils/window');
-const { setupGeminiIpcHandlers, stopMacOSAudioCapture, sendToRenderer } = require('./utils/openai');
+const { setupSessionIpcHandlers, stopMacOSAudioCapture, sendToRenderer } = require('./utils/openai');
 const { closeCodingOverlay } = require('./utils/codingOverlay');
 const storage = require('./storage');
 const { isAllowedExternalUrl } = require('./utils/externalLinks');
 
-const geminiSessionRef = { current: null };
+const liveSessionRef = { current: null };
 let mainWindow = null;
 
 function createMainWindow() {
-    mainWindow = createWindow(sendToRenderer, geminiSessionRef);
+    mainWindow = createWindow(sendToRenderer, liveSessionRef);
     return mainWindow;
 }
 
@@ -28,7 +28,7 @@ app.whenReady().then(async () => {
     }
 
     createMainWindow();
-    setupGeminiIpcHandlers(geminiSessionRef);
+    setupSessionIpcHandlers(liveSessionRef);
     setupStorageIpcHandlers();
     setupGeneralIpcHandlers();
 });
@@ -285,7 +285,7 @@ function setupGeneralIpcHandlers() {
         if (mainWindow) {
             // Also save to storage
             storage.setKeybinds(newKeybinds);
-            updateGlobalShortcuts(newKeybinds, mainWindow, sendToRenderer, geminiSessionRef);
+            updateGlobalShortcuts(newKeybinds, mainWindow, sendToRenderer, liveSessionRef);
         }
     });
 

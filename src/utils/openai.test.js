@@ -51,7 +51,7 @@ const {
     sendSpeakerAudio,
     sendMicAudio,
     describeOpenAIError,
-    setupGeminiIpcHandlers,
+    setupSessionIpcHandlers,
 } = require('./openai');
 const storage = require('../storage');
 
@@ -196,7 +196,7 @@ test('an entered key is checked with one free call, and problems come back in pl
         if (init.headers.Authorization === 'Bearer good') return Response.json({ id: 'gpt-4.1-mini' });
         return Response.json({ error: { code: 'invalid_api_key', message: 'Incorrect API key provided' } }, { status: 401 });
     };
-    setupGeminiIpcHandlers({ current: null });
+    setupSessionIpcHandlers({ current: null });
     const check = (provider, key) => handlers.get('check-api-key')(null, provider, key);
 
     assert.deepStrictEqual(await check('openai', ' good '), { ok: true, error: null });
@@ -217,7 +217,7 @@ test('the session cost counts an OpenAI answer from its usage block, cached inpu
     storage.initializeStorage();
     storage.setApiKey('fake-openai-key');
     storage.setClaudeApiKey('');
-    setupGeminiIpcHandlers({ current: null });
+    setupSessionIpcHandlers({ current: null });
     const sent = [];
     windows.push({
         isDestroyed: () => false,
@@ -251,7 +251,7 @@ test('a Claude-only session answers with the profile and CV it was started with 
     storage.setApiKey('');
     storage.setClaudeApiKey('fake-claude-key');
     claudeError = null;
-    setupGeminiIpcHandlers({ current: null });
+    setupSessionIpcHandlers({ current: null });
     const ask = async () => {
         await handlers.get('send-text-message')(null, 'Tell me about yourself');
         return claudeCalls.at(-1).systemPrompt;

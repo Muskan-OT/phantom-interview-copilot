@@ -773,10 +773,10 @@ export class PhantomApp extends LitElement {
 
             if (apiKey) {
                 this.setStatus('Connecting...');
-                await phantom.initializeGemini(this.selectedProfile, this.selectedLanguage);
+                await phantom.startLiveListening(this.selectedProfile, this.selectedLanguage);
             } else {
                 // Claude-only: screen analysis works, live listening needs an OpenAI key.
-                // B2: initializeGemini is what passes the profile and CV for OpenAI sessions, so pass them here too.
+                // B2: startLiveListening is what passes the profile and CV for OpenAI sessions, so pass them here too.
                 const { ipcRenderer } = window.electron;
                 await ipcRenderer.invoke('start-new-session', this.selectedProfile, prefs.customPrompt || '');
                 this.setStatus('Screen analysis only (Claude)');

@@ -646,7 +646,6 @@ export class MainView extends LitElement {
         // Internal state
         _mode: { state: true },
         _token: { state: true },
-        _geminiKey: { state: true },
         _openaiKey: { state: true },
         _claudeKey: { state: true },
         _screenProvider: { state: true },
@@ -671,7 +670,6 @@ export class MainView extends LitElement {
 
         this._mode = 'byok';
         this._token = '';
-        this._geminiKey = '';
         this._openaiKey = '';
         this._claudeKey = '';
         this._screenProvider = 'openai';
@@ -705,8 +703,7 @@ export class MainView extends LitElement {
 
             // Load keys
             this._token = creds.cloudToken || '';
-            this._geminiKey = (await phantom.storage.getApiKey().catch(() => '')) || '';
-            this._openaiKey = creds.openaiKey || '';
+            this._openaiKey = (await phantom.storage.getApiKey().catch(() => '')) || '';
             this._claudeKey = (await phantom.storage.getClaudeApiKey().catch(() => '')) || '';
             this._screenProvider = prefs.screenProvider === 'claude' ? 'claude' : 'openai';
 
@@ -865,20 +862,11 @@ export class MainView extends LitElement {
         this.requestUpdate();
     }
 
-    async _saveGeminiKey(val) {
-        this._geminiKey = val;
+    async _saveOpenAIKey(val) {
+        this._openaiKey = val;
         this._keyError = false;
         this._keyCheck = { ...this._keyCheck, openai: null };
         await phantom.storage.setApiKey(val);
-        this.requestUpdate();
-    }
-
-    async _saveOpenaiKey(val) {
-        this._openaiKey = val;
-        try {
-            const creds = await phantom.storage.getCredentials().catch(() => ({}));
-            await phantom.storage.setCredentials({ ...creds, openaiKey: val });
-        } catch (e) {}
         this.requestUpdate();
     }
 
@@ -914,7 +902,7 @@ export class MainView extends LitElement {
         if (!key) return;
         this._keyCheck = { ...this._keyCheck, [provider]: { text: 'Checking the key...' } };
         const result = await window.electron.ipcRenderer.invoke('check-api-key', provider, key).catch(e => ({ ok: false, error: e.message }));
-        if ((provider === 'openai' ? this._geminiKey : this._claudeKey).trim() !== key) return; // edited while the check ran
+        if ((provider === 'openai' ? this._openaiKey : this._claudeKey).trim() !== key) return; // edited while the check ran
         this._keyCheck = { ...this._keyCheck, [provider]: result.ok ? { text: 'Key works.' } : { bad: true, text: result.error } };
     }
 
@@ -940,7 +928,7 @@ export class MainView extends LitElement {
 
         if (this._mode === 'byok') {
             // Either key is enough: OpenAI powers live listening, Claude can power screen analysis.
-            if (!this._geminiKey.trim() && !this._claudeKey.trim()) {
+            if (!this._openaiKey.trim() && !this._claudeKey.trim()) {
                 this._keyError = true;
                 this.requestUpdate();
                 return;
@@ -1079,8 +1067,8 @@ export class MainView extends LitElement {
                 <input
                     type="password"
                     placeholder="Needed for live listening (sk-...)"
-                    .value=${this._geminiKey}
-                    @input=${e => this._saveGeminiKey(e.target.value)}
+                    .value=${this._openaiKey}
+                    @input=${e => this._saveOpenAIKey(e.target.value)}
                     @change=${e => this._checkKey('openai', e.target.value)}
                     class=${this._keyError || this._keyCheck.openai?.bad ? 'error' : ''}
                 />
@@ -1116,7 +1104,7 @@ export class MainView extends LitElement {
                     ${
                         this._screenProvider === 'claude' && !this._claudeKey.trim()
                             ? 'Add a Claude key above to use Claude.'
-                            : this._screenProvider === 'openai' && !this._geminiKey.trim() && this._claudeKey.trim()
+                            : this._screenProvider === 'openai' && !this._openaiKey.trim() && this._claudeKey.trim()
                               ? 'No OpenAI key - Claude will be used for the screen.'
                               : 'Used for Analyze Screen and the + hotkey.'
                     }

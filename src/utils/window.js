@@ -56,7 +56,7 @@ function getInitialBounds() {
     };
 }
 
-function createWindow(sendToRenderer, geminiSessionRef) {
+function createWindow(sendToRenderer, liveSessionRef) {
     const { x, y, width, height } = getInitialBounds();
 
     const mainWindow = new BrowserWindow({
@@ -138,11 +138,11 @@ function createWindow(sendToRenderer, geminiSessionRef) {
                 keybinds = { ...defaultKeybinds, ...savedKeybinds };
             }
 
-            updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessionRef);
+            updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, liveSessionRef);
         }, 150);
     });
 
-    setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef);
+    setupWindowIpcHandlers(mainWindow, sendToRenderer, liveSessionRef);
 
     return mainWindow;
 }
@@ -204,7 +204,7 @@ function tryRegister(accelerator, handler, label) {
     }
 }
 
-function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessionRef) {
+function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, liveSessionRef) {
     console.log('Updating global shortcuts with:', keybinds);
 
     // Unregister all existing shortcuts
@@ -341,9 +341,9 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
             if (mainWindow && !mainWindow.isDestroyed()) {
                 mainWindow.hide();
 
-                if (geminiSessionRef.current) {
-                    geminiSessionRef.current.close();
-                    geminiSessionRef.current = null;
+                if (liveSessionRef.current) {
+                    liveSessionRef.current.close();
+                    liveSessionRef.current = null;
                 }
 
                 // Erase here rather than only asking the page: a busy or frozen page may not answer before the quit below.
@@ -382,7 +382,7 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
     }
 }
 
-function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
+function setupWindowIpcHandlers(mainWindow, sendToRenderer, liveSessionRef) {
     ipcMain.on('view-changed', (event, view) => {
         if (!mainWindow.isDestroyed()) {
             if (view !== 'assistant') {

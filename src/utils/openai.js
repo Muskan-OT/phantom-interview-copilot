@@ -1,10 +1,7 @@
-// OpenAI integration — drop-in replacement for the Gemini backend.
-//
-// Keeps the exact same public exports and IPC channel names as gemini.js so the
-// renderer/preload/window code does not need to change. Uses:
-//   - OpenAI Realtime API (gpt-4o-mini-realtime-preview) over WebSocket for
-//     live audio -> transcription -> streamed text answer.
-//   - Chat Completions vision (gpt-4o-mini) for screenshot analysis.
+// The live session in the main process:
+//   - live listening: an OpenAI Realtime socket that only transcribes (REALTIME_MODEL, TRANSCRIBE_MODEL);
+//   - answers to what was heard, typed or on screen: OpenAI Chat Completions (ANSWER_MODEL) or Claude (claude.js);
+//   - the debrief, the Whisper fallback, macOS system audio, and the IPC handlers for all of it.
 const WebSocket = require('ws');
 const { BrowserWindow, ipcMain, net } = require('electron');
 const { spawn } = require('child_process');
@@ -1092,7 +1089,7 @@ function scheduleHandover(session, endsAt) {
 }
 
 async function startHandover(old) {
-    if (handover || !sessionParams || global.geminiSessionRef?.current !== old) return;
+    if (handover || !sessionParams || global.liveSessionRef?.current !== old) return;
     const h = (handover = { old, connecting: true });
     const { apiKey, customPrompt, profile, language } = sessionParams;
     h.next = await initializeOpenAISession(apiKey, customPrompt, profile, language, true);
@@ -1119,7 +1116,7 @@ function finishHandover(h) {
         speechActive = false;
     }
     old.retired = true;
-    global.geminiSessionRef.current = next;
+    global.liveSessionRef.current = next;
     sendHeldAudio(next); // audio that came while the old socket was already gone
     h.retireTimer = setTimeout(() => {
         old.close();
@@ -1234,7 +1231,7 @@ async function initializeOpenAISession(apiKey, customPrompt = '', profile = 'int
             console.log('OpenAI realtime session closed');
             clearTimeout(session.handoverTimer);
             // L10: a replaced session, or a replacement that closed before taking over, while the current one works.
-            const current = global.geminiSessionRef?.current;
+            const current = global.liveSessionRef?.current;
             if (session.retired || (current && current !== session)) {
                 if (handover?.next === session) cancelHandover();
                 return;
@@ -1412,8 +1409,8 @@ async function attemptReconnect() {
             true
         );
 
-        if (session && global.geminiSessionRef) {
-            global.geminiSessionRef.current = session;
+        if (session && global.liveSessionRef) {
+            global.liveSessionRef.current = session;
             // Conversation context is preserved in chatHistory across reconnects.
             sendToRenderer('update-status', 'Reconnected! Listening...');
             return true;
@@ -1433,7 +1430,7 @@ async function attemptReconnect() {
     return false;
 }
 
-// ============ macOS system audio capture (unchanged from gemini.js) ============
+// ============ macOS system audio capture ============
 
 function killExistingSystemAudioDump() {
     return new Promise(resolve => {
@@ -1521,13 +1518,11 @@ function stopMacOSAudioCapture() {
 
 // ============ IPC handlers ============
 
-// Named setupGeminiIpcHandlers to remain a drop-in for index.js, but it wires
-// the OpenAI backend. The renderer still calls the same channels.
-function setupGeminiIpcHandlers(sessionRef) {
-    global.geminiSessionRef = sessionRef;
+function setupSessionIpcHandlers(sessionRef) {
+    global.liveSessionRef = sessionRef;
     latency.setupLatencyIpc();
 
-    ipcMain.handle('initialize-gemini', async (event, apiKey, customPrompt, profile = 'interview', language = 'en-US') => {
+    ipcMain.handle('start-live-listening', async (event, apiKey, customPrompt, profile = 'interview', language = 'en-US') => {
         setSessionShortcuts(true); // the session runs on even if live listening fails to connect
         const session = await initializeOpenAISession(apiKey, customPrompt, profile, language);
         // L10: the live view shows while this connects, so the session may have been ended meanwhile.
@@ -1773,7 +1768,7 @@ module.exports = {
     startMacOSAudioCapture,
     convertStereoToMono,
     stopMacOSAudioCapture,
-    setupGeminiIpcHandlers,
+    setupSessionIpcHandlers,
     // exported for unit tests
     isAddressedToCandidate,
     isMeaningfulTranscript,

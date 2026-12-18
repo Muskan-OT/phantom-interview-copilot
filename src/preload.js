@@ -11,7 +11,7 @@ const INVOKE = new Set([
     'get-app-version',
     'get-displays',
     'initialize-cloud',
-    'initialize-gemini',
+    'start-live-listening',
     'initialize-local',
     'open-coding-overlay',
     'open-external',

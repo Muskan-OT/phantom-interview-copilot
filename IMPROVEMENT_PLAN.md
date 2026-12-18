@@ -412,7 +412,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - **Status:** Done on `dev` with the second option, so `+` stays the key ([window.js](src/utils/window.js), `setSessionShortcuts`).
     - Any shortcut without Ctrl, Alt, Shift or Cmd, including `+` and the numpad `+`, is held only from session start until the session is closed. The rest of the time the key types normally in other apps.
     - Shortcuts with a modifier, including a rebound Analyze Screen, still work at all times.
-    - The session starts in the `initialize-gemini` and `start-new-session` handlers, even if live listening fails to connect, and ends in `close-session`.
+    - The session starts in the `start-live-listening` and `start-new-session` handlers, even if live listening fails to connect, and ends in `close-session`.
     - Trade-off: `+` no longer starts a session from the start screen. Start with `Ctrl + Enter`, or rebind Analyze Screen to a key with a modifier.
     - The README and the settings description now say this.
     - [window.test.js](src/utils/window.test.js) covers it. The test fails if the session check is removed.
@@ -473,6 +473,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 - [ ] **C2. Split `openai.js` and rename the Gemini leftovers**: M · together with S1
   - **Why:** One 1,337-line file holds transcription, question detection, answers for two providers, the debrief, the Whisper fallback, macOS audio and every IPC handler. Names such as `initialize-gemini`, `setupGeminiIpcHandlers` and `geminiSessionRef` describe a backend that is no longer used.
   - **Done when:**
+    - [x] The Gemini names are gone. Done on `dev`: the IPC channel is `start-live-listening` (page: `startLiveListening`), the handler setup is `setupSessionIpcHandlers`, the session holder is `liveSessionRef`, and the start screen's OpenAI key field is `_openaiKey`. That last name was taken by a dead copy (a second OpenAI key loaded from `credentials.openaiKey`, never shown or used), which is removed. The outdated file comments (old model names, "drop-in for gemini.js") are rewritten.
     - Transcription, answer providers, debrief, audio capture and IPC each live in their own module.
     - All answer providers share one streaming interface that supports cancellation (needed for B3 and L3).
 
