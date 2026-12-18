@@ -229,7 +229,8 @@ test('every shortcut, the window buttons and the kill switch work', async () => 
     });
 
     expect(
-        errors.filter(e => !/Electron Security Warning/.test(e)),
+        // The app's update check reads package.json from GitHub at startup, which answers 404 while the repository is private (R3).
+        errors.filter(e => !/Electron Security Warning|raw\.githubusercontent\.com\/.*\/package\.json/.test(e)),
         'page errors'
     ).toEqual([]);
 

@@ -18,8 +18,6 @@ async function launchApp() {
         args: [`--user-data-dir=${path.join(home, 'userData')}`, path.join(__dirname, '..')],
         env: { ...process.env, HOME: home, USERPROFILE: home },
     });
-    // The update check fetches package.json from GitHub at startup; answer it here so no test touches the network.
-    await app.context().route('https://raw.githubusercontent.com/**', route => route.fulfill({ json: { version: '0.0.0' } }));
     const page = await app.firstWindow();
     const close = async () => {
         // A test may have replaced app.quit; Playwright closes the app through it.

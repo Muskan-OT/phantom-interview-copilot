@@ -517,7 +517,8 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - a changed keybind replaces the old one;
     - the page logs no errors.
   - **Kill switch:** the controls test lets the app really quit. It freezes the page for 2 s, presses `Ctrl+Shift+E`, and checks that the window is hidden at once, that the app exits within 3 s, and that `credentials.json`, `credentials.enc` and the history file are gone. Two regressions were tried and both fail the test: skipping the erase in the main process ("credentials.enc left"), and registering `+` outside a session.
-  - Both tests and [e2e/launch.js](e2e/launch.js), which starts the app for them, answer the update check's GitHub request locally. That check gets a 404 today, because the repository is private (R3).
+  - Both tests start the app through [e2e/launch.js](e2e/launch.js). The app's update check still calls GitHub at startup and gets a 404, because the repository is private (R3). The controls test ignores that one error. Answering the request inside the test worked locally, but on CI the app sent it before the test could catch it.
+  - Without a window manager (CI's virtual screen) a window cannot be minimized, so on Linux the test checks that the minimize button calls the window's minimize, not the result.
   - **Not yet:** the stream is generated, not recorded from a real session; record one when L1 runs live. The key check and the accessibility audit are still throwaway scripts.
 
 - [ ] **T4. CI on GitHub Actions**: S

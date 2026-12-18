@@ -1,5 +1,5 @@
 // T3: launches the real app with a throwaway config and a stand-in for the Claude API, then walks the main flow:
-// check a key, start a session, stream a long answer, end the session, read the debrief. Nothing leaves the machine.
+// check a key, start a session, stream a long answer, end the session, read the debrief. No AI request leaves the machine.
 const { test, expect } = require('@playwright/test');
 const { launchApp } = require('./launch');
 
