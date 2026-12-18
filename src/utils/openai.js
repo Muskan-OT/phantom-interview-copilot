@@ -135,13 +135,12 @@ function initializeNewSession(profile = null, customPrompt = null) {
     currentCustomPrompt = customPrompt;
     console.log('New conversation session started:', currentSessionId, 'profile:', profile);
 
-    if (profile) {
-        sendToRenderer('save-session-context', {
-            sessionId: currentSessionId,
-            profile: profile,
-            customPrompt: customPrompt || '',
-        });
-    }
+    if (profile) saveSessionInBackground({ profile, customPrompt: customPrompt || '' });
+}
+
+// L13: saved here in main, off the main thread, instead of sending the whole history to the page and back on every turn.
+function saveSessionInBackground(data) {
+    saveSession(currentSessionId, { ...data }).catch(error => console.error('Error saving session:', error.message));
 }
 
 function saveConversationTurn(transcription, aiResponse) {
@@ -158,11 +157,7 @@ function saveConversationTurn(transcription, aiResponse) {
     conversationHistory.push(conversationTurn);
     console.log('Saved conversation turn:', redact(conversationTurn.transcription), '->', redact(conversationTurn.ai_response));
 
-    sendToRenderer('save-conversation-turn', {
-        sessionId: currentSessionId,
-        turn: conversationTurn,
-        fullHistory: conversationHistory,
-    });
+    saveSessionInBackground({ conversationHistory });
 }
 
 function saveScreenAnalysis(prompt, response, model) {
@@ -179,13 +174,7 @@ function saveScreenAnalysis(prompt, response, model) {
 
     screenAnalysisHistory.push(analysisEntry);
 
-    sendToRenderer('save-screen-analysis', {
-        sessionId: currentSessionId,
-        analysis: analysisEntry,
-        fullHistory: screenAnalysisHistory,
-        profile: currentProfile,
-        customPrompt: currentCustomPrompt,
-    });
+    saveSessionInBackground({ screenAnalysisHistory, profile: currentProfile, customPrompt: currentCustomPrompt });
 }
 
 function getCurrentSessionData() {
@@ -1271,11 +1260,11 @@ function setupSessionIpcHandlers(sessionRef) {
 
             if (debrief && sid) {
                 // Save debrief to session storage
-                const existingSession = getSession(sid);
-                if (existingSession) {
-                    saveSession(sid, { ...existingSession, debrief });
+                // Only the debrief when the session exists: a copy read here could miss a turn whose write is still running.
+                if (getSession(sid)) {
+                    await saveSession(sid, { debrief });
                 } else {
-                    saveSession(sid, {
+                    await saveSession(sid, {
                         conversationHistory: convHistory,
                         screenAnalysisHistory: screenHistory,
                         profile,

@@ -132,10 +132,18 @@ function resetConfigDir() {
     const configDir = getConfigDir();
 
     console.log('Resetting config directory...');
+    eraseGeneration++; // session writes still in flight must not land after this
 
-    // Remove existing directory if it exists
+    // Empty the directory if it exists, one entry at a time. A session file still open for writing (L13) is deleted,
+    // but on Windows its folder stays until the file closes; that must not stop the other files from being erased.
     if (fs.existsSync(configDir)) {
-        fs.rmSync(configDir, { recursive: true, force: true });
+        for (const name of fs.readdirSync(configDir)) {
+            try {
+                fs.rmSync(path.join(configDir, name), { recursive: true, force: true });
+            } catch (error) {
+                if (error.code !== 'ENOTEMPTY') throw error;
+            }
+        }
     }
 
     // Create fresh directory structure
@@ -320,11 +328,31 @@ function getSessionPath(sessionId) {
     return path.join(getHistoryDir(), `${sessionId}.json`);
 }
 
+// L13: session writes run off the main thread. Writes to one session run in order, so each merges with the one before.
+const pendingWrites = new Map();
+let eraseGeneration = 0;
+
+async function readJsonFileAsync(filePath, defaultValue) {
+    try {
+        return JSON.parse(await fs.promises.readFile(filePath, 'utf8'));
+    } catch (error) {
+        if (error.code !== 'ENOENT') console.warn(`Error reading ${filePath}:`, error.message);
+        return defaultValue;
+    }
+}
+
 function saveSession(sessionId, data) {
     const sessionPath = getSessionPath(sessionId);
+    const generation = eraseGeneration;
+    const write = (pendingWrites.get(sessionPath) || Promise.resolve()).then(() => writeSession(sessionId, sessionPath, data, generation));
+    pendingWrites.set(sessionPath, write);
+    write.then(() => pendingWrites.get(sessionPath) === write && pendingWrites.delete(sessionPath));
+    return write;
+}
 
+async function writeSession(sessionId, sessionPath, data, generation) {
     // Load existing session to preserve metadata
-    const existingSession = readJsonFile(sessionPath, null);
+    const existingSession = await readJsonFileAsync(sessionPath, null);
 
     const sessionData = {
         sessionId,
@@ -339,7 +367,22 @@ function saveSession(sessionId, data) {
         // Post-session debrief; later partial saves must not drop it
         debrief: data.debrief || existingSession?.debrief || null,
     };
-    return writeJsonFile(sessionPath, sessionData);
+    // Written to a temp file, then renamed: a reader never sees half a file, and a crash never leaves one.
+    const tempPath = `${sessionPath}.tmp`;
+    try {
+        await fs.promises.mkdir(path.dirname(sessionPath), { recursive: true });
+        await fs.promises.writeFile(tempPath, JSON.stringify(sessionData, null, 2), 'utf8');
+        // Synchronous from the check on, so an erase cannot run between the check and the rename.
+        if (generation !== eraseGeneration) {
+            fs.rmSync(tempPath, { force: true });
+            return false;
+        }
+        fs.renameSync(tempPath, sessionPath);
+        return true;
+    } catch (error) {
+        console.error(`Error writing ${sessionPath}:`, error.message);
+        return false;
+    }
 }
 
 function getSession(sessionId) {
@@ -406,20 +449,24 @@ function getAllSessions() {
 }
 
 function deleteSession(sessionId) {
-    const sessionPath = getSessionPath(sessionId);
-    try {
-        if (fs.existsSync(sessionPath)) {
-            fs.unlinkSync(sessionPath);
-            return true;
+    const sessionPath = getSessionPath(sessionId); // throws at once on a bad id (S2)
+    // Waits for a write still running, which would bring the file back.
+    return Promise.resolve(pendingWrites.get(sessionPath)).then(() => {
+        try {
+            if (fs.existsSync(sessionPath)) {
+                fs.unlinkSync(sessionPath);
+                return true;
+            }
+        } catch (error) {
+            console.error('Error deleting session:', error.message);
         }
-    } catch (error) {
-        console.error('Error deleting session:', error.message);
-    }
-    return false;
+        return false;
+    });
 }
 
-function deleteAllSessions() {
+async function deleteAllSessions() {
     const historyDir = getHistoryDir();
+    await Promise.all(pendingWrites.values());
     try {
         if (fs.existsSync(historyDir)) {
             const files = fs.readdirSync(historyDir).filter(f => f.endsWith('.json'));

@@ -1,6 +1,8 @@
 // T3: launches the real app with a throwaway config and a stand-in for the Claude API, then walks the main flow:
 // check a key, start a session, stream a long answer, end the session, read the debrief. No AI request leaves the machine.
 const { test, expect } = require('@playwright/test');
+const fs = require('node:fs');
+const path = require('node:path');
 const { launchApp } = require('./launch');
 
 const QUESTION = 'Tell me about yourself';
@@ -20,9 +22,10 @@ function answerDeltas() {
 let app;
 let page;
 let close;
+let configDir;
 
 test.beforeEach(async () => {
-    ({ app, page, close } = await launchApp());
+    ({ app, page, close, configDir } = await launchApp());
     // The Anthropic SDK in the main process calls the global fetch; answer it here instead of the network.
     await app.evaluate(
         (_electron, { deltas, debrief }) => {
@@ -112,6 +115,17 @@ test('a session streams an answer without long frames and ends with a debrief', 
     const cost = ((10 * 5 + pieces * 25) / 1e6).toFixed(2);
     await expect(page.getByText(`~$${cost} · ${((10 + pieces) / 1000).toFixed(1)}k tokens`)).toBeVisible();
 
+    // L13: main saves each answered question itself, in the background, before the session ends.
+    const historyDir = path.join(configDir, 'history');
+    const saved = () => {
+        const files = fs.readdirSync(historyDir);
+        if (files.length !== 1) return { files };
+        const session = JSON.parse(fs.readFileSync(path.join(historyDir, files[0]), 'utf8'));
+        const turn = session.conversationHistory[0] || {};
+        return { question: turn.transcription, answered: !!turn.ai_response?.endsWith('END-OF-ANSWER'), debrief: JSON.stringify(session.debrief) };
+    };
+    await expect.poll(saved).toEqual({ question: QUESTION, answered: true, debrief: 'null' });
+
     await page.getByRole('button', { name: 'Menu' }).click();
     await page.getByTitle('End session and get debrief').click();
     await expect(page.getByText('The candidate answered clearly.')).toBeVisible({ timeout: 30000 });
@@ -120,4 +134,7 @@ test('a session streams an answer without long frames and ends with a debrief', 
     expect(requests).toHaveLength(2);
     expect(requests[0]).toContain(QUESTION);
     expect(requests[1]).toContain(QUESTION); // the debrief covers the question that was asked
+
+    // The debrief is added to the saved session, which keeps the question and answer.
+    await expect.poll(() => [saved().answered, saved().debrief?.includes('answered clearly')]).toEqual([true, true]);
 });

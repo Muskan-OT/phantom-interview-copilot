@@ -209,19 +209,9 @@ function setupStorageIpcHandlers() {
         }
     });
 
-    ipcMain.handle('storage:save-session', async (event, sessionId, data) => {
-        try {
-            storage.saveSession(sessionId, data);
-            return { success: true };
-        } catch (error) {
-            console.error('Error saving session:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
     ipcMain.handle('storage:delete-session', async (event, sessionId) => {
         try {
-            storage.deleteSession(sessionId);
+            await storage.deleteSession(sessionId);
             return { success: true };
         } catch (error) {
             console.error('Error deleting session:', error);
@@ -231,7 +221,7 @@ function setupStorageIpcHandlers() {
 
     ipcMain.handle('storage:delete-all-sessions', async () => {
         try {
-            storage.deleteAllSessions();
+            await storage.deleteAllSessions();
             return { success: true };
         } catch (error) {
             console.error('Error deleting all sessions:', error);

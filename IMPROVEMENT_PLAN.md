@@ -68,6 +68,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - A dev-only readout shows rolling p50 and p90.
     - Baseline numbers for 20 voice and 20 screen questions are recorded in this file.
   - **Status:** the timing code is in ([latency.js](src/utils/latency.js)). `npm start` prints the timing lines and the p50/p90 summary in the terminal, along with input and cached token counts. The baseline still needs a real session. L4 and L6 are already in, so to get "before" numbers, run commit `1102266` (`git switch --detach 1102266`, then `npm start`), and return with `git switch dev`.
+  - **Fixed on `dev`:** the first answer of every session had no `firstRender` time. The answer view skipped its first redraw so as not to time answers it was only showing again, but in a new session that redraw is the first answer. It now counts the answers already there when it opens. Found by the L13 soak run.
   - **Check on the first run:** if the gap between `speechStopped` and `vadEvent` is only about 100–200 ms, OpenAI's `audio_end_ms` already includes the 800 ms silence, and `speechStopped` needs moving 800 ms earlier.
 
 - [ ] **L2. Cut the fixed waits**: S
@@ -216,8 +217,13 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - The list of responses kept in the renderer grows for the whole session.
     - Item C1 removes about 380 MB of unused dependencies that also slow install and first start.
   - **Done when:**
-    - Session writes are asynchronous and off the hot path.
-    - A 60-minute recorded session shows flat memory, low idle CPU, and no slowdown in L1 numbers from start to finish.
+    - [x] Session writes are asynchronous and off the hot path. Done on `dev`:
+      - Measured first: each answer's save blocked the main process for 16–21 ms (median), up to 34 ms, on this Windows machine with an 80-turn session. Now about 1.3 ms, at most about 4 ms: only the JSON work and a rename stay on the main thread.
+      - The main process saves the session itself ([openai.js](src/utils/openai.js), `saveSessionInBackground`). Before, it sent the whole history to the page, which sent it back to be saved: two copies of the history across IPC on every answer. The `save-*` events and the `storage:save-session` channel are gone.
+      - Writes are asynchronous ([storage.js](src/storage.js), `saveSession`). Writes to one session run in order, so each still merges with the one before. Each goes to a temp file that is then renamed, so History never reads half a file, and a crash never leaves one.
+      - The emergency erase stays complete. A write still on its way is dropped, and its temp file deleted. Under Electron 30 on Windows, a session file still open for writing keeps its folder from being removed. The old erase then stopped with an error and left the files after it, including the preferences; the erase now deletes every entry it can. Deleting one session waits for its write.
+      - Tests: unit tests for the order of writes and for an erase before and during a write, and for deleting during a write. Each fails with its safeguard removed. Run them under Electron's own Node as well (`ELECTRON_RUN_AS_NODE=1 node_modules/.bin/electron --test src/storage.test.js`): the plain `npm test` Node does not hit the Windows folder case. [app.spec.js](e2e/app.spec.js) checks that the question and answer are saved before the session ends, and the debrief after; it fails when answers are not saved, or when the debrief overwrites them.
+    - [ ] A 60-minute recorded session shows flat memory, low idle CPU, and no slowdown in L1 numbers from start to finish. [soak.js](e2e/soak.js) runs one with stand-ins: Chromium's fake microphone for the whole hour, and the OpenAI stand-in asking a question every 20 s. It samples memory and CPU every minute. Run: `node e2e/soak.js [minutes] [results.json]`.
 
 - [ ] **L14. Pre-write answers to likely CV questions**: M/L · needs L1 and T1
   - **Why:**

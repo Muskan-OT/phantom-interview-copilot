@@ -5,7 +5,8 @@ const { EventEmitter } = require('node:events');
 const { net } = require('electron');
 
 // expiresIn[i]: seconds until socket i's session ends, as its session.created reports (default 1 hour).
-const fake = (globalThis.__openai = { openDelay: 0, expiresIn: [], sockets: [], requests: [], answer: 'Stand-in OpenAI answer.' });
+// keepAudio: false counts audio chunks (audioChunks) instead of keeping them, for long runs such as the soak test.
+const fake = (globalThis.__openai = { openDelay: 0, expiresIn: [], sockets: [], requests: [], answer: 'Stand-in OpenAI answer.', keepAudio: true });
 
 class FakeSocket extends EventEmitter {
     constructor(url) {
@@ -26,7 +27,9 @@ class FakeSocket extends EventEmitter {
         this.emit('message', Buffer.from(JSON.stringify(event)));
     }
     send(data) {
-        this.sent.push(JSON.parse(data));
+        const message = JSON.parse(data);
+        if (!fake.keepAudio && message.type === 'input_audio_buffer.append') this.audioChunks = (this.audioChunks || 0) + 1;
+        else this.sent.push(message);
     }
     close() {
         if (this.readyState === FakeSocket.CLOSED) return;

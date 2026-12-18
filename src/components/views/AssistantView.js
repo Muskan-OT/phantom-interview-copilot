@@ -961,6 +961,8 @@ export class AssistantView extends LitElement {
 
     firstUpdated() {
         super.firstUpdated();
+        // L1: answers already here when the view opens are not new; the first answer of a session is.
+        this._renderedCount = this.responses.length;
         this.updateResponseContent();
     }
 
@@ -1001,10 +1003,7 @@ export class AssistantView extends LitElement {
                 this.dispatchEvent(new CustomEvent('response-animation-complete', { bubbles: true, composed: true }));
             }
             // L1: a new answer is showing; report once the browser has painted it.
-            const isNewAnswerShown =
-                this._renderedCount !== undefined &&
-                this.responses.length > this._renderedCount &&
-                this.currentResponseIndex === this.responses.length - 1;
+            const isNewAnswerShown = this.responses.length > this._renderedCount && this.currentResponseIndex === this.responses.length - 1;
             if (isNewAnswerShown && window.electron) {
                 const { ipcRenderer } = window.electron;
                 requestAnimationFrame(() => setTimeout(() => ipcRenderer.send('latency-mark', 'firstRender', Date.now())));

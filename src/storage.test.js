@@ -14,17 +14,18 @@ test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 const storage = require('./storage');
 const { saveSession, getSession } = storage;
 
-test('storage writes under the temp home, not the real one', () => {
-    saveSession('1700000000000', { profile: 'interview' });
+test('storage writes under the temp home, not the real one', async () => {
+    await saveSession('1700000000000', { profile: 'interview' });
     const files = fs.readdirSync(home, { recursive: true }).map(String);
     assert.ok(files.some(f => f.endsWith('1700000000000.json')));
 });
 
-test('saveSession keeps the debrief and session metadata through later partial saves', () => {
+test('saveSession keeps the debrief and session metadata through later partial saves', async () => {
     const id = '1700000000001';
+    // Not awaited in between: saves to one session must still run in order, each merging with the last (L13).
     saveSession(id, { profile: 'interview', customPrompt: 'ctx', conversationHistory: [{ transcription: 'q1' }] });
     saveSession(id, { debrief: { summary: 'went well' } });
-    saveSession(id, { conversationHistory: [{ transcription: 'q1' }, { transcription: 'q2' }] });
+    await saveSession(id, { conversationHistory: [{ transcription: 'q1' }, { transcription: 'q2' }] });
 
     const saved = getSession(id);
     assert.deepStrictEqual(saved.debrief, { summary: 'went well' });
@@ -69,13 +70,13 @@ test('settings writes accept only known keys with the type of their default (S2)
     assert.strictEqual(storage.getConfig().configVersion, 1);
 });
 
-test('sessions older than the retention setting are deleted, and 0 keeps them all (U1)', () => {
+test('sessions older than the retention setting are deleted, and 0 keeps them all (U1)', async () => {
     const day = 24 * 60 * 60 * 1000;
     const now = 1800000000000;
     const old = String(now - 31 * day);
     const recent = String(now - 29 * day);
-    saveSession(old, { profile: 'interview' });
-    saveSession(recent, { profile: 'interview' });
+    await saveSession(old, { profile: 'interview' });
+    await saveSession(recent, { profile: 'interview' });
 
     assert.strictEqual(storage.pruneOldSessions(now), 0, 'kept forever by default');
     storage.updatePreference('historyRetentionDays', 30);
@@ -86,4 +87,49 @@ test('sessions older than the retention setting are deleted, and 0 keeps them al
     } finally {
         storage.updatePreference('historyRetentionDays', 0);
     }
+});
+
+// L13: session writes are asynchronous, so an erase can come while one is still on its way to disk.
+test('an erase during a session write leaves no session file behind', async () => {
+    const historyDir = path.join(storage.getConfigDir(), 'history');
+    const realWriteFile = fs.promises.writeFile;
+    let eraseError = null;
+    storage.updatePreference('historyRetentionDays', 7); // preferences.json comes after history/ in the erase
+    try {
+        // Erase while the file is open for writing. Under Electron 30 on Windows, its folder cannot be removed yet.
+        fs.promises.writeFile = async (file, data) => {
+            const handle = await fs.promises.open(file, 'w');
+            try {
+                storage.clearAllData();
+            } catch (error) {
+                eraseError = error;
+            }
+            try {
+                await handle.writeFile(data);
+            } finally {
+                await handle.close();
+            }
+        };
+        assert.strictEqual(await saveSession('1700000000002', { profile: 'interview' }), false);
+        assert.strictEqual(eraseError, null, 'the erase itself must not fail');
+        assert.strictEqual(storage.getPreferences().historyRetentionDays, 0, 'files after the busy folder are erased too');
+        fs.promises.writeFile = realWriteFile;
+
+        // Erase after the save was asked for, before it ran.
+        const queued = saveSession('1700000000003', { profile: 'interview' });
+        storage.clearAllData();
+        assert.strictEqual(await queued, false);
+
+        assert.deepStrictEqual(fs.readdirSync(historyDir), [], 'no session and no temp file');
+        assert.strictEqual(await saveSession('1700000000004', { profile: 'interview' }), true, 'saving works again after the erase');
+    } finally {
+        fs.promises.writeFile = realWriteFile;
+    }
+});
+
+test('deleting a session waits for its write, so the write cannot bring it back', async () => {
+    const id = '1700000000005';
+    saveSession(id, { profile: 'interview' });
+    assert.strictEqual(await storage.deleteSession(id), true);
+    assert.strictEqual(getSession(id), null);
 });
