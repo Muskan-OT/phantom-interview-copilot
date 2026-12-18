@@ -328,11 +328,11 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - **Done when:** Either the mode works end to end, or the mode, its settings, its README section and its dependencies are removed.
   - **Recommendation:** Remove it now (C1). Bring it back later behind the provider interface in C2.
 
-- [ ] **B2. Claude-only sessions ignore the résumé and profile**: S
+- [x] **B2. Claude-only sessions ignore the résumé and profile**: S · done
   - **Why:** Context is loaded only when the OpenAI live session starts ([openai.js:772](src/utils/openai.js#L772)). The Claude-only path skips that step ([PhantomApp.js:733](src/components/app/PhantomApp.js#L733)).
   - **Done when:**
     - [x] Claude-only sessions set the profile and custom prompt too: the Claude-only start path now sends them through `start-new-session`, which checks they are strings. Checked in an Electron script against a fake Anthropic API: before the change Claude's system prompt had no CV and no interview profile; now it has both.
-    - [ ] A permanent test covers it. It needs Electron, so it comes with T3.
+    - [x] A permanent test covers it ([openai.test.js](src/utils/openai.test.js)), with a stand-in for Electron's IPC instead of waiting for T3: a session started through `start-new-session` with a profile and CV answers on Claude with both in its system prompt, and values that are not strings are dropped. With the handler changed to ignore its arguments, the test fails.
 
 - [x] **B3. Questions asked during an answer are dropped**: M · done
   - **Why:** `generateAnswer` returned "Already answering" while an answer was still streaming. A follow-up question, or pressing `+` mid-answer, was lost. L3 needs this fixed first.
@@ -486,7 +486,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - [x] The résumé parser: text and Markdown files, unsupported types, and text cleanup ([resumeParser.test.js](src/utils/resumeParser.test.js)). PDF and DOCX need sample files.
     - [x] The main-window preload: channel allowlist, no leak of the real `ipcRenderer`, and no Node use in page code ([preload.test.js](src/preload.test.js), S1).
   - **Done when:** `npm test` runs them, and every B fix lands with a test.
-  - **Status:** `npm test` runs 37 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
+  - **Status:** `npm test` runs 38 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
 
 - [ ] **T3. Electron smoke test plus a latency regression check**: M
   - **Done when:** A Playwright test using `_electron.launch` checks this flow against mocked AI providers:

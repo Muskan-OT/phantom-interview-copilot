@@ -26,6 +26,21 @@ require.cache[claudePath] = {
         },
     },
 };
+// B2: just enough Electron to register the IPC handlers and answer with no window open.
+const handlers = new Map();
+const electronPath = require.resolve('electron');
+require.cache[electronPath] = {
+    id: electronPath,
+    filename: electronPath,
+    loaded: true,
+    exports: {
+        app: { isPackaged: true },
+        BrowserWindow: { getAllWindows: () => [] },
+        globalShortcut: { register: () => true, unregister: () => {}, unregisterAll: () => {} },
+        ipcMain: { handle: (channel, fn) => handlers.set(channel, fn), on: (channel, fn) => handlers.set(channel, fn) },
+        net: { fetch: (...args) => globalThis.fetch(...args) },
+    },
+};
 const {
     isAddressedToCandidate,
     isMeaningfulTranscript,
@@ -34,6 +49,7 @@ const {
     sendSpeakerAudio,
     sendMicAudio,
     describeOpenAIError,
+    setupGeminiIpcHandlers,
 } = require('./openai');
 const storage = require('../storage');
 
@@ -166,4 +182,27 @@ test('OpenAI failures are described in plain words with what to do (U2)', () => 
     assert.match(describeOpenAIError({ message: 'getaddrinfo ENOTFOUND api.openai.com' }), /Could not reach OpenAI/);
     assert.strictEqual(describeOpenAIError({ status: 400, message: 'Bad request' }), 'OpenAI error 400: Bad request');
     assert.strictEqual(describeOpenAIError({ message: 'Something else' }), 'Something else');
+});
+
+test('a Claude-only session answers with the profile and CV it was started with (B2)', async () => {
+    storage.initializeStorage();
+    storage.setApiKey('');
+    storage.setClaudeApiKey('fake-claude-key');
+    claudeError = null;
+    setupGeminiIpcHandlers({ current: null });
+    const ask = async () => {
+        await handlers.get('send-text-message')(null, 'Tell me about yourself');
+        return claudeCalls.at(-1).systemPrompt;
+    };
+
+    await handlers.get('start-new-session')(null, 'interview', 'CV: five years building payment systems at Acme.');
+    const prompt = await ask();
+    assert.match(prompt, /a job interview/);
+    assert.match(prompt, /payment systems at Acme/);
+
+    // Values from the page that are not strings are dropped, not passed into the prompt.
+    await handlers.get('start-new-session')(null, { evil: 1 }, ['CV']);
+    const fallback = await ask();
+    assert.match(fallback, /a live conversation/);
+    assert.doesNotMatch(fallback, /Acme|\[object/);
 });
