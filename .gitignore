@@ -17,3 +17,7 @@ Describe the key architectural component.md
 .env.*
 credentials.json
 *.local.json
+
+# Playwright output
+test-results/
+playwright-report/

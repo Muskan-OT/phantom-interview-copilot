@@ -23,4 +23,6 @@ module.exports = [
         files: ['src/utils/renderer.js', 'src/coding-overlay.js'],
         languageOptions: { sourceType: 'script', globals: { ...globals.browser, require: 'readonly', monaco: 'readonly' } },
     },
+    // Playwright tests: Node code that also passes callbacks to run in the page.
+    { files: ['e2e/**/*.js'], languageOptions: { globals: { ...globals.node, ...globals.browser } } },
 ];

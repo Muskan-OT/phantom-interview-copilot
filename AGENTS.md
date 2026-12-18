@@ -51,9 +51,9 @@ Follow these guidelines when working on UI code:
 
 ## Tests
 
-No automated tests yet. When a suite is added, run `npm test` before each
-commit. Until then, at minimum ensure `npm install` and `npm start` work after
-making changes.
+Run `npm test` (unit tests with `node:test`) before each commit. `npm run test:e2e`
+launches the real app with Playwright against a stand-in AI provider (see `e2e/`).
+CI runs both.
 
 ## Strategy and Future Work
 

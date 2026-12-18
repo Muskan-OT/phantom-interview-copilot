@@ -2,3 +2,5 @@ node_modules
 out
 src/assets
 package-lock.json
+test-results
+playwright-report

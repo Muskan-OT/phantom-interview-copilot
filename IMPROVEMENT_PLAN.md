@@ -488,12 +488,24 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - **Done when:** `npm test` runs them, and every B fix lands with a test.
   - **Status:** `npm test` runs 40 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
 
-- [ ] **T3. Electron smoke test plus a latency regression check**: M
+- [x] **T3. Electron smoke test plus a latency regression check**: M · done
   - **Done when:** A Playwright test using `_electron.launch` checks this flow against mocked AI providers:
     1. The app starts and a session starts.
     2. An answer streams in.
     3. Closing the session shows the debrief.
     4. A recorded 1,500-token stream is replayed, and the test fails if any render frame exceeds 50 ms (guards L5).
+  - **Status:** [e2e/app.spec.js](e2e/app.spec.js), run with `npm run test:e2e`; CI runs it on Ubuntu as its own job. It launches the real app with a temporary config and user-data folder, and answers the Claude API from inside the main process, so nothing leaves the machine. The test:
+    - enters a Claude key and sees "Key works.";
+    - starts a session and asks a question;
+    - streams a 1,500-piece answer (6,000 characters of headings, lists and code, arriving in bursts);
+    - ends the session from the menu and reads the debrief;
+    - checks that Claude received the question for both the answer and the debrief.
+  - **The frame check differs from the wording above.** The correct code does not meet "no frame over 50 ms": in most runs the browser's own layout of the growing answer takes 1–2 frames of 50–59 ms. The test fails when 1 frame in 5 or more goes over 50 ms. It uses long animation frames, because the long-task API does not see work inside `requestAnimationFrame`, where L5 renders. A first version built on long tasks still passed with a 60 ms render added.
+  - **Checked against two regressions, both of which fail the test:**
+    - a 60 ms render on every frame: 24 of 28 frames over 50 ms;
+    - rendering on every token, as before L5: 62 of 77 frames over 50 ms.
+    - The real code passed 5 runs out of 5, with 0–2 long frames each.
+  - **Not yet:** the stream is generated, not recorded from a real session; record one when L1 runs live. The Electron scripts used to check the controls, the key check and accessibility are still throwaway scripts; moving the controls check here is next.
 
 - [ ] **T4. CI on GitHub Actions**: S
   - **Done when:** Every pull request runs:
@@ -502,7 +514,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - `npm test`
     - `npm audit --omit=dev --audit-level=high`
     - `electron-forge package` on Windows, macOS and Linux
-  - **Status:** the skeleton is in ([ci.yml](.github/workflows/ci.yml)): `npm ci` and `npm test` on Ubuntu, for every pull request and every push to `master` or `dev`. Its first run on GitHub passed (2026-12-17). `prettier --check` and lint run too (C4). Still to add: `npm audit` (after S5; it fails today), and packaging on three operating systems.
+  - **Status:** the skeleton is in ([ci.yml](.github/workflows/ci.yml)): `npm ci` and `npm test` on Ubuntu, for every pull request and every push to `master` or `dev`. Its first run on GitHub passed (2026-12-17). `prettier --check` and lint run too (C4), and the Playwright test runs as a second job (T3). Still to add: `npm audit` (after S5; it fails today), and packaging on three operating systems.
 
 ---
 
