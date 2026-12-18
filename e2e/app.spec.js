@@ -1,9 +1,7 @@
 // T3: launches the real app with a throwaway config and a stand-in for the Claude API, then walks the main flow:
 // check a key, start a session, stream a long answer, end the session, read the debrief. Nothing leaves the machine.
-const { test, expect, _electron: electron } = require('@playwright/test');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+const { test, expect } = require('@playwright/test');
+const { launchApp } = require('./launch');
 
 const QUESTION = 'Tell me about yourself';
 const DEBRIEF = '## Session Summary\nThe candidate answered clearly.\n\n## Strengths\n- A clear structure';
@@ -20,21 +18,11 @@ function answerDeltas() {
 }
 
 let app;
-let home;
+let page;
+let close;
 
 test.beforeEach(async () => {
-    home = fs.mkdtempSync(path.join(os.tmpdir(), 'phantom-e2e-'));
-    const configDir =
-        {
-            win32: path.join(home, 'AppData', 'Roaming', 'phantom-config'),
-            darwin: path.join(home, 'Library', 'Application Support', 'phantom-config'),
-        }[process.platform] || path.join(home, '.config', 'phantom-config');
-    fs.mkdirSync(configDir, { recursive: true });
-    fs.writeFileSync(path.join(configDir, 'config.json'), JSON.stringify({ configVersion: 1, onboarded: true, layout: 'normal' }));
-    app = await electron.launch({
-        args: [`--user-data-dir=${path.join(home, 'userData')}`, path.join(__dirname, '..')],
-        env: { ...process.env, HOME: home, USERPROFILE: home },
-    });
+    ({ app, page, close } = await launchApp());
     // The Anthropic SDK in the main process calls the global fetch; answer it here instead of the network.
     await app.evaluate(
         (_electron, { deltas, debrief }) => {
@@ -77,14 +65,9 @@ test.beforeEach(async () => {
     );
 });
 
-test.afterEach(async () => {
-    await app?.close();
-    fs.rmSync(home, { recursive: true, force: true });
-});
+test.afterEach(async () => close?.());
 
 test('a session streams an answer without long frames and ends with a debrief', async () => {
-    const page = await app.firstWindow();
-
     const claudeKey = page.getByPlaceholder('Optional (sk-ant-...)');
     await claudeKey.fill('test-key');
     await claudeKey.blur();

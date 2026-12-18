@@ -505,7 +505,20 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - a 60 ms render on every frame: 24 of 28 frames over 50 ms;
     - rendering on every token, as before L5: 62 of 77 frames over 50 ms.
     - The real code passed 5 runs out of 5, with 0–2 long frames each.
-  - **Not yet:** the stream is generated, not recorded from a real session; record one when L1 runs live. The Electron scripts used to check the controls, the key check and accessibility are still throwaway scripts; moving the controls check here is next.
+  - **Controls check:** [e2e/controls.spec.js](e2e/controls.spec.js) runs in the same suite and drives every control in the real app. Shortcuts are captured in place of the OS ones and pressed from the test. Screen capture and the screen answer are stubbed, and every network call is refused. It checks:
+    - all 12 shortcuts register, and `+` and numpad `+` are held only during a session (B8);
+    - the window moves, hides and shows;
+    - click-through reaches the page;
+    - the minimize, `[hide]` and close buttons work;
+    - `Ctrl+Enter` starts a session only with a key;
+    - answers can be paged and scrolled;
+    - `+` sends the screen;
+    - listening, answer length (button and `Ctrl+Shift+L`) and the coding overlay work;
+    - a changed keybind replaces the old one;
+    - the page logs no errors.
+  - **Kill switch:** the controls test lets the app really quit. It freezes the page for 2 s, presses `Ctrl+Shift+E`, and checks that the window is hidden at once, that the app exits within 3 s, and that `credentials.json`, `credentials.enc` and the history file are gone. Two regressions were tried and both fail the test: skipping the erase in the main process ("credentials.enc left"), and registering `+` outside a session.
+  - Both tests and [e2e/launch.js](e2e/launch.js), which starts the app for them, answer the update check's GitHub request locally. That check gets a 404 today, because the repository is private (R3).
+  - **Not yet:** the stream is generated, not recorded from a real session; record one when L1 runs live. The key check and the accessibility audit are still throwaway scripts.
 
 - [ ] **T4. CI on GitHub Actions**: S
   - **Done when:** Every pull request runs:
