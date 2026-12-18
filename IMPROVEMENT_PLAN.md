@@ -560,7 +560,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - `npm test`
     - `npm audit --omit=dev --audit-level=high`
     - `electron-forge package` on Windows, macOS and Linux
-  - **Status:** the skeleton is in ([ci.yml](.github/workflows/ci.yml)): `npm ci` and `npm test` on Ubuntu, for every pull request and every push to `master` or `dev`. Its first run on GitHub passed (2026-12-17). `prettier --check` and lint run too (C4), and the Playwright test runs as a second job (T3). Still to add: `npm audit` (after S5; it fails today), and packaging on three operating systems.
+  - **Status:** the skeleton is in ([ci.yml](.github/workflows/ci.yml)): `npm ci` and `npm test` on Ubuntu, for every pull request and every push to `master` or `dev`. Its first run on GitHub passed (2026-12-17). `prettier --check` and lint run too (C4), and the Playwright test runs as a second job (T3). Packaging is in too: a `package` job runs `electron-forge package` on Windows, macOS and Linux, unsigned (R1). It runs for pull requests and manual runs (`gh workflow run ci.yml --ref dev`), not on every push, because the repository is private and macOS minutes count ten times. Its first run passed on all three (2026-12-18): Windows x64, Linux x64, and macOS arm64 only, since the runner is an Apple-silicon Mac (Intel builds are part of B6). Still to add: `npm audit` (after S5; it fails today).
 
 ---
 
