@@ -162,17 +162,23 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - The image goes through canvas, Blob, FileReader and base64 before it reaches IPC.
     - It is sent at `detail: 'high'` ([openai.js:374](src/utils/openai.js#L374)).
   - **Done when:**
-    - Screen analysis starts at once, and the live session connects in parallel.
-    - Image size, quality and detail level are tuned on T1 screenshots for legibility against time.
-    - L1 shows each step's cost.
+    - [x] Screen analysis starts at once, and the live session connects in parallel. Done with L10's first point: starting a session no longer waits for the connection. Since B8, `+` is held only during a session, so this path runs when Analyze Screen is rebound to a key with a modifier and pressed from the start screen. [start.spec.js](e2e/start.spec.js) checks that the screen answer is requested while the live-audio socket is still connecting; against the old code it was requested only after the socket opened.
+    - [ ] Image size, quality and detail level are tuned on T1 screenshots for legibility against time.
+    - [ ] L1 shows each step's cost.
 
 - [ ] **L10. Make the live session start fast and never pause**: M
   - **Why:**
     - Starting a session waits for the WebSocket before capture starts.
     - Realtime sessions have a maximum length. When it is reached, the socket closes, reconnecting waits 2 s ([openai.js:64](src/utils/openai.js#L64)), and audio sent meanwhile is dropped ([openai.js:731](src/utils/openai.js#L731)).
   - **Done when:**
-    - Connecting and capture setup run in parallel.
-    - The session is replaced before it reaches its limit, with overlap, so there is no gap in transcription.
+    - [x] Connecting and capture setup run in parallel. Done on `dev`: Start sends the live-session request and moves on, so capture starts and the live view opens at once. The bar says "Connecting..." until the socket is open, then "Live". Typed and screen questions are answered while it connects: they do not use the socket.
+      - Main still sets up the session (profile, CV, history, cost) before it handles any later message, so a question asked at once lands in the new session.
+      - Audio captured before the socket opens is dropped, as before. Before, none was captured in that time at all.
+      - New case: the session can now be ended while it connects. The socket that opens afterwards is closed at once instead of staying open.
+      - Checked by [start.spec.js](e2e/start.spec.js), with a stand-in for OpenAI's socket and API ([fakeOpenAI.js](e2e/fakeOpenAI.js)) that opens after 4 s. The test checks that the live view shows, and a typed question is answered, while the socket is connecting, and that a session ended meanwhile leaves no socket open. All three checks failed on the old code, and the last one fails without the new close.
+      - How much time this saves depends on how long the socket takes to open in real use, which is not measured yet (L1).
+      - Found, not changed: when the first connection fails, main shows the reason (for example a rejected key) and the page then replaces it with "error". The reconnect attempts that follow replace both, so it shows only briefly.
+    - [ ] The session is replaced before it reaches its limit, with overlap, so there is no gap in transcription.
 
 - [ ] **L11. Choose models on measured speed and quality**: M · needs T1
   - **Why:** The model is the largest single part of time to first token. Different question types need different amounts of model: a multiple-choice question needs only a letter.
@@ -522,7 +528,8 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - the page logs no errors.
   - **Kill switch:** the controls test lets the app really quit. It freezes the page for 2 s, presses `Ctrl+Shift+E`, and checks that the window is hidden at once, that the app exits within 3 s, and that `credentials.json`, `credentials.enc` and the history file are gone. Two regressions were tried and both fail the test: skipping the erase in the main process ("credentials.enc left"), and registering `+` outside a session.
   - **Answers replacing each other (B3):** [e2e/answers.spec.js](e2e/answers.spec.js), described under B3.
-  - All three tests start the app through [e2e/launch.js](e2e/launch.js). The app's update check still calls GitHub at startup and gets a 404, because the repository is private (R3). The controls test ignores that one error. Answering the request inside the test worked locally, but on CI the app sent it before the test could catch it.
+  - **Session start (L9, L10):** [e2e/start.spec.js](e2e/start.spec.js), described under L10. It is the first test with an OpenAI key: [fakeOpenAI.js](e2e/fakeOpenAI.js) is preloaded into the main process and stands in for OpenAI's live-audio socket and HTTP API.
+  - Every e2e test starts the app through [e2e/launch.js](e2e/launch.js). The app's update check still calls GitHub at startup and gets a 404, because the repository is private (R3). The controls test ignores that one error. Answering the request inside the test worked locally, but on CI the app sent it before the test could catch it.
   - Without a window manager (CI's virtual screen) a window cannot be minimized, so on Linux the test checks that the minimize button calls the window's minimize, not the result.
   - **Not yet:** the stream is generated, not recorded from a real session; record one when L1 runs live. The key check and the accessibility audit are still throwaway scripts.
 

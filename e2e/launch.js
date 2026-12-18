@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-async function launchApp() {
+// fakeOpenAI: preload a stand-in for OpenAI's API and live-audio socket into the main process (fakeOpenAI.js).
+async function launchApp({ fakeOpenAI = false } = {}) {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'phantom-e2e-'));
     const configDir =
         {
@@ -15,7 +16,11 @@ async function launchApp() {
     fs.mkdirSync(path.join(configDir, 'history'), { recursive: true });
     fs.writeFileSync(path.join(configDir, 'config.json'), JSON.stringify({ configVersion: 1, onboarded: true, layout: 'normal' }));
     const app = await electron.launch({
-        args: [`--user-data-dir=${path.join(home, 'userData')}`, path.join(__dirname, '..')],
+        args: [
+            ...(fakeOpenAI ? ['-r', path.join(__dirname, 'fakeOpenAI.js')] : []),
+            `--user-data-dir=${path.join(home, 'userData')}`,
+            path.join(__dirname, '..'),
+        ],
         env: { ...process.env, HOME: home, USERPROFILE: home },
     });
     const page = await app.firstWindow();

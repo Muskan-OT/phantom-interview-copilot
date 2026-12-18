@@ -772,6 +772,7 @@ export class PhantomApp extends LitElement {
             }
 
             if (apiKey) {
+                this.setStatus('Connecting...');
                 await phantom.initializeGemini(this.selectedProfile, this.selectedLanguage);
             } else {
                 // Claude-only: screen analysis works, live listening needs an OpenAI key.

@@ -1426,6 +1426,11 @@ function setupGeminiIpcHandlers(sessionRef) {
     ipcMain.handle('initialize-gemini', async (event, apiKey, customPrompt, profile = 'interview', language = 'en-US') => {
         setSessionShortcuts(true); // the session runs on even if live listening fails to connect
         const session = await initializeOpenAISession(apiKey, customPrompt, profile, language);
+        // L10: the live view shows while this connects, so the session may have been ended meanwhile.
+        if (session && !sessionParams) {
+            session.close();
+            return false;
+        }
         if (session) {
             sessionRef.current = session;
             return true;

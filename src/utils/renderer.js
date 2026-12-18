@@ -138,16 +138,15 @@ function arrayBufferToBase64(buffer) {
     return btoa(binary);
 }
 
+// L10: returns as soon as the request is sent, without waiting for live listening to connect, so capture and the
+// live view start meanwhile. Main sets up the session (profile, CV, history) before it handles any later message.
 async function initializeGemini(profile = 'interview', language = 'en-US') {
     const apiKey = await storage.getApiKey();
     if (apiKey) {
         const prefs = await storage.getPreferences();
-        const success = await ipcRenderer.invoke('initialize-gemini', apiKey, prefs.customPrompt || '', profile, language);
-        if (success) {
-            phantom.setStatus('Live');
-        } else {
-            phantom.setStatus('error');
-        }
+        ipcRenderer
+            .invoke('initialize-gemini', apiKey, prefs.customPrompt || '', profile, language)
+            .then(success => phantom.setStatus(success ? 'Live' : 'error'));
     }
 }
 
