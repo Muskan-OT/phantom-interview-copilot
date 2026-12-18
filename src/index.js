@@ -4,7 +4,8 @@ if (require('electron-squirrel-startup')) {
 
 const { app, BrowserWindow, shell, ipcMain } = require('electron');
 const { createWindow, updateGlobalShortcuts } = require('./utils/window');
-const { setupSessionIpcHandlers, sendToRenderer } = require('./utils/openai');
+const { setupSessionIpcHandlers } = require('./utils/sessionIpc');
+const { sendToRenderer } = require('./utils/toRenderer');
 const { stopMacOSAudioCapture } = require('./utils/macAudio');
 const { closeCodingOverlay } = require('./utils/codingOverlay');
 const storage = require('./storage');

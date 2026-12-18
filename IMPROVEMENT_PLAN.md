@@ -33,10 +33,10 @@ Each item says why it matters, with file references, and what "done" means.
 
 | Step                                                         | Cost                              | Where                                                              |
 | ------------------------------------------------------------ | --------------------------------- | ------------------------------------------------------------------ |
-| Server turn detection waits for silence                      | 800 ms, fixed                     | [openai.js:810](src/utils/openai.js#L810)                          |
+| Server turn detection waits for silence                      | 800 ms, fixed                     | [liveSession.js:321](src/utils/liveSession.js#L321)                |
 | Transcribe the turn (`gpt-4o-mini-transcribe`)               | not measured                      | realtime session                                                   |
 | ~~App waits for more fragments (debounce)~~                  | ~~1,100 ms, fixed~~ removed by L3 | [openai.js:41](src/utils/openai.js#L41)                            |
-| Open the HTTPS request (often a fresh TLS handshake, see L4) | ~100–300 ms, estimated            | [openai.js:418](src/utils/openai.js#L418)                          |
+| Open the HTTPS request (often a fresh TLS handshake, see L4) | ~100–300 ms, estimated            | [openaiAnswer.js](src/utils/openaiAnswer.js)                       |
 | Model time to first token, on a ~5k-token prompt             | not measured                      | `gpt-4.1-mini`                                                     |
 | Re-render the whole answer on every token                    | grows with answer length          | [AssistantView.js:953](src/components/views/AssistantView.js#L953) |
 
@@ -152,8 +152,8 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 
 - [ ] **L8. Send fewer input tokens per question**: M · needs T1
   - **Why:**
-    - Every question sends a ~13k-character system prompt, a résumé of up to 8k characters, and up to 30 turns of history ([openai.js:383](src/utils/openai.js#L383)). More input means a slower first token and higher cost.
-    - OpenAI caches identical prompt prefixes automatically. But the answer-length rule sits near the top of the prompt ([openai.js:189](src/utils/openai.js#L189)), so changing the length mode invalidates almost the whole cached prefix.
+    - Every question sends a ~13k-character system prompt, a résumé of up to 8k characters, and up to 30 turns of history ([answers.js:394](src/utils/answers.js#L394)). More input means a slower first token and higher cost.
+    - OpenAI caches identical prompt prefixes automatically. But the answer-length rule sits near the top of the prompt ([answers.js:178](src/utils/answers.js#L178)), so changing the length mode invalidates almost the whole cached prefix.
   - **Done when:**
     - The prompt is cut down, with each cut scored against T1.
     - The length rule moves to the end.
@@ -164,7 +164,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - **Why:**
     - Pressed from the main screen, `+` first waits for the whole session start, including the live-audio WebSocket, before the screenshot is taken ([renderer.js:833](src/utils/renderer.js#L833)).
     - The image goes through canvas, Blob, FileReader and base64 before it reaches IPC.
-    - It is sent at `detail: 'high'` ([openai.js:374](src/utils/openai.js#L374)).
+    - It is sent at `detail: 'high'` ([answers.js:369](src/utils/answers.js#L369)).
   - **Done when:**
     - [x] Screen analysis starts at once, and the live session connects in parallel. Done with L10's first point: starting a session no longer waits for the connection. Since B8, `+` is held only during a session, so this path runs when Analyze Screen is rebound to a key with a modifier and pressed from the start screen. [start.spec.js](e2e/start.spec.js) checks that the screen answer is requested while the live-audio socket is still connecting; against the old code it was requested only after the socket opened.
     - [ ] Image size, quality and detail level are tuned on T1 screenshots for legibility against time.
@@ -219,7 +219,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - **Done when:**
     - [x] Session writes are asynchronous and off the hot path. Done on `dev`:
       - Measured first: each answer's save blocked the main process for 16–21 ms (median), up to 34 ms, on this Windows machine with an 80-turn session. Now about 1.3 ms, at most about 4 ms: only the JSON work and a rename stay on the main thread.
-      - The main process saves the session itself ([openai.js](src/utils/openai.js), `saveSessionInBackground`). Before, it sent the whole history to the page, which sent it back to be saved: two copies of the history across IPC on every answer. The `save-*` events and the `storage:save-session` channel are gone.
+      - The main process saves the session itself ([answers.js](src/utils/answers.js), `saveSessionInBackground`). Before, it sent the whole history to the page, which sent it back to be saved: two copies of the history across IPC on every answer. The `save-*` events and the `storage:save-session` channel are gone.
       - Writes are asynchronous ([storage.js](src/storage.js), `saveSession`). Writes to one session run in order, so each still merges with the one before. Each goes to a temp file that is then renamed, so History never reads half a file, and a crash never leaves one.
       - The emergency erase stays complete. A write still on its way is dropped, and its temp file deleted. Under Electron 30 on Windows, a session file still open for writing keeps its folder from being removed. The old erase then stopped with an error and left the files after it, including the preferences; the erase now deletes every entry it can. Deleting one session waits for its write.
       - Tests: unit tests for the order of writes and for an erase before and during a write, and for deleting during a write. Each fails with its safeguard removed. Run them under Electron's own Node as well (`ELECTRON_RUN_AS_NODE=1 node_modules/.bin/electron --test src/storage.test.js`): the plain `npm test` Node does not hit the Windows folder case. [app.spec.js](e2e/app.spec.js) checks that the question and answer are saved before the session ends, and the debrief after; it fails when answers are not saved, or when the debrief overwrites them.
@@ -349,7 +349,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
 ## 3. Bugs
 
 - [ ] **B1. Local AI mode: wire it up or remove it**: M to wire up, S to remove
-  - **Why:** The UI and README offer an Ollama mode, but the backend always refuses to start it ([openai.js:1107](src/utils/openai.js#L1107)), and `localai.js` is never loaded.
+  - **Why:** The UI and README offer an Ollama mode, but the backend always refuses to start it ([sessionIpc.js:26](src/utils/sessionIpc.js#L26)), and `localai.js` is never loaded.
   - **Done when:** Either the mode works end to end, or the mode, its settings, its README section and its dependencies are removed.
   - **Recommendation:** Remove it now (C1). Bring it back later behind the provider interface in C2.
 
@@ -446,8 +446,8 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - [x] `index.html` loads a `script.js` that doesn't exist. Done: the tag is removed.
   - [x] `update-keybinds` is handled twice ([index.js:307](src/index.js#L307) and `window.js`). Done: the `window.js` copy is removed. The `index.js` handler also saves the keybinds.
   - [x] ~~The update check runs twice.~~ Not a bug: `AppHeader.js` is never loaded (nothing renders `<app-header>`, and `components/index.js` is never imported), so only [PhantomApp.js:484](src/components/app/PhantomApp.js#L484) checks. `AppHeader.js` and `components/index.js` are dead code for C1. The check still reads `package.json` from `master`, so a version bump pushed to `master` shows "update available" before any release exists (R3).
-  - [ ] The Exam profile is missing from the answer prompt's profile map ([openai.js:165](src/utils/openai.js#L165)). Waits for S7, which decides whether exam use stays in the product.
-  - [ ] Answers are forced to English ([openai.js:175](src/utils/openai.js#L175)), while the stored `selectedLanguage` setting does nothing. Needs a decision: answer in the interview's language, or remove the setting.
+  - [ ] The Exam profile is missing from the answer prompt's profile map ([answers.js:170](src/utils/answers.js#L170)). Waits for S7, which decides whether exam use stays in the product.
+  - [ ] Answers are forced to English ([answers.js:191](src/utils/answers.js#L191)), while the stored `selectedLanguage` setting does nothing. Needs a decision: answer in the interview's language, or remove the setting.
   - [x] ~~The "get API key" links still point to Google AI Studio and Groq.~~ The visible links in [MainView.js:995](src/components/views/MainView.js#L995) already go to OpenAI and Anthropic. Done: the two uncalled Google and Groq handlers in `PhantomApp.js` are removed.
   - [x] Saved API keys are never checked. Done: when a key field on the start screen is left, main makes one free models lookup with it (`check-api-key`) and the field shows "Key works." or the problem in plain words, in red. The lookup cannot see an empty OpenAI balance; that still shows on the first answer. Checked in the real app with both providers stubbed: wrong keys, right keys, editing clears the result, and an empty field sends nothing. It also found that the OpenAI key was saved with any spaces pasted around it, which would fail in a session; it is now trimmed on save, like the Claude key.
   - [x] The emergency erase (`Ctrl+Shift+E`) asked the page to erase and quit 300 ms later, whatever happened. With the page busy for 2 s, the app quit with keys and history still on disk. Done: main now erases first ([window.js](src/utils/window.js), `emergencyErase`), and still tells the page.
@@ -479,14 +479,20 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - Waiting on B1: `localai.js`, `prompts.js`, the Local AI settings, and the `ollama` and `@huggingface/transformers` packages. The remaining critical findings come from transformers.
     - Checked: `npm test`, the real-app controls run (26/26), and the S1 smoke run over every view.
 
-- [ ] **C2. Split `openai.js` and rename the Gemini leftovers**: M · together with S1
+- [x] **C2. Split `openai.js` and rename the Gemini leftovers**: M · done
   - **Why:** One 1,337-line file holds transcription, question detection, answers for two providers, the debrief, the Whisper fallback, macOS audio and every IPC handler. Names such as `initialize-gemini`, `setupGeminiIpcHandlers` and `geminiSessionRef` describe a backend that is no longer used.
   - **Done when:**
     - [x] The Gemini names are gone. Done on `dev`: the IPC channel is `start-live-listening` (page: `startLiveListening`), the handler setup is `setupSessionIpcHandlers`, the session holder is `liveSessionRef`, and the start screen's OpenAI key field is `_openaiKey`. That last name was taken by a dead copy (a second OpenAI key loaded from `credentials.openaiKey`, never shown or used), which is removed. The outdated file comments (old model names, "drop-in for gemini.js") are rewritten.
-    - [ ] Transcription, answer providers, debrief, audio capture and IPC each live in their own module.
+    - [x] Transcription, answer providers, debrief, audio capture and IPC each live in their own module.
       - Part 2 done on `dev`: the parts that hold no session state are moved out, unchanged: [debrief.js](src/utils/debrief.js), [macAudio.js](src/utils/macAudio.js) (macOS system audio), [questionDetection.js](src/utils/questionDetection.js), [openaiErrors.js](src/utils/openaiErrors.js), [wav.js](src/utils/wav.js) (the Whisper upload), [openaiModels.js](src/utils/openaiModels.js) and [redact.js](src/utils/redact.js) (S4 logging). `openai.js` is down from 1,787 to 1,392 lines. The tests import from the new modules.
       - Fixed on the way: macOS system audio went straight to the socket, so pausing listening did not pause it, and audio from the first seconds while live listening connected was dropped. The capture now hands each chunk to the same function as the page's audio, which checks both. A unit test plays the macOS capture and fails on the old path. Not run on a Mac.
-      - Still in `openai.js`: the live session (socket, handover, held audio, Whisper fallback), the answers for both providers, and the IPC handlers. They share the session's state, so moving them comes with the streaming interface below.
+      - Part 4 done on `dev`: `openai.js` is gone. Its code moved unchanged into:
+        - [liveSession.js](src/utils/liveSession.js): the realtime socket, the listening gate, mixing, held audio, the Whisper fallback, the handover and reconnects.
+        - [answers.js](src/utils/answers.js): the session record and its saving, the question merge, the "Heard" line, the system prompt and the answers from both providers.
+        - [sessionIpc.js](src/utils/sessionIpc.js): the IPC handlers.
+        - [toRenderer.js](src/utils/toRenderer.js): messages to the main window and the cost meter. The key check moved to [openaiAnswer.js](src/utils/openaiAnswer.js), next to the answer stream.
+      - Each module keeps its own state. Where another module changed it directly, it now calls a small function instead: the live session reports partial transcripts and speech stops to `answers.js`, and the IPC handlers start and end live listening, pause it, and set the answer length through functions.
+      - The tests moved with the code (`openai.test.js` is now [session.test.js](src/utils/session.test.js)). Older entries in this plan still link to `openai.js` for the code as it was then.
     - [x] All answer providers share one streaming interface that supports cancellation (needed for B3 and L3). Done on `dev`: the OpenAI answer stream moved to [openaiAnswer.js](src/utils/openaiAnswer.js) as `streamOpenAIAnswer`, with the same contract as Claude's `streamClaudeScreenAnswer`: an abort `signal`, `onConnect` when the response starts, `onText(textSoFar, isFirst)` per token, and `{ text, model, usage }` back. Only the prompt differs, because the APIs do: OpenAI takes the finished message list, Claude a system prompt, history and the question. `openai.js` is down to 1,331 lines.
 
 - [ ] **C3. Settle the tech direction and fix `AGENTS.md`**: S

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-// B4: realtime events are fed to openai.js with fake Electron and fake network; the questions sent
+// B4: realtime events are fed to liveSession.js with fake Electron and fake network; the questions sent
 // for an answer and the Whisper calls are recorded. Timers are mocked, so no real waiting.
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'phantom-b4-test-'));
 process.env.HOME = home;
@@ -37,7 +37,7 @@ globalThis.fetch = async url => {
 };
 
 const storage = require('../storage');
-const { handleRealtimeMessage, OpenAIRealtimeSession } = require('./openai');
+const { handleRealtimeMessage, OpenAIRealtimeSession } = require('./liveSession');
 
 test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 

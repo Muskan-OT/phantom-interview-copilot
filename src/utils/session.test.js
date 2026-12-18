@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-// openai.js loads storage.js, so point the home folder at a temp dir before requiring it.
+// The session modules load storage.js, so point the home folder at a temp dir before requiring them.
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'phantom-openai-test-'));
 process.env.HOME = home;
 process.env.USERPROFILE = home;
@@ -52,7 +52,8 @@ require.cache[macAudioPath] = {
     loaded: true,
     exports: { startMacOSAudioCapture: async onAudio => ((macOnAudio = onAudio), true), stopMacOSAudioCapture: () => {} },
 };
-const { sendSpeakerAudio, sendMicAudio, setupSessionIpcHandlers } = require('./openai');
+const { sendSpeakerAudio, sendMicAudio } = require('./liveSession');
+const { setupSessionIpcHandlers } = require('./sessionIpc');
 const { readChatStream } = require('./openaiAnswer');
 const { isAddressedToCandidate, isMeaningfulTranscript } = require('./questionDetection');
 const { generateSessionDebrief } = require('./debrief');

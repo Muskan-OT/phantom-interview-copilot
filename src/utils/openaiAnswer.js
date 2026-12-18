@@ -3,7 +3,7 @@
 // returns { text, model, usage }. Throws with a readable message on an API error.
 const { net } = require('electron');
 const { ANSWER_MODEL } = require('./openaiModels');
-const { openAIErrorFrom } = require('./openaiErrors');
+const { openAIErrorFrom, describeOpenAIError } = require('./openaiErrors');
 
 // U3: token counts in the cost meter's terms.
 const openAIUsage = u => u && { input: u.prompt_tokens || 0, cached: u.prompt_tokens_details?.cached_tokens || 0, output: u.completion_tokens || 0 };
@@ -73,4 +73,18 @@ async function streamOpenAIAnswer({ apiKey, messages, signal, onConnect, onText 
     return { text, model: ANSWER_MODEL, usage: openAIUsage(usage) };
 }
 
-module.exports = { streamOpenAIAnswer, readChatStream, openAIUsage };
+// B10: a free models lookup, to tell the user at once if a key they entered does not work. It cannot see
+// an empty balance; that shows on the first answer. Returns null when the key works, otherwise the problem.
+async function checkOpenAIKey(apiKey) {
+    try {
+        const response = await net.fetch(`https://api.openai.com/v1/models/${ANSWER_MODEL}`, {
+            headers: { Authorization: `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(10000),
+        });
+        return response.ok ? null : (await openAIErrorFrom(response)).message;
+    } catch (error) {
+        return describeOpenAIError({ message: error.message });
+    }
+}
+
+module.exports = { streamOpenAIAnswer, readChatStream, openAIUsage, checkOpenAIKey };

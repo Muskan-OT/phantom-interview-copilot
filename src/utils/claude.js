@@ -1,6 +1,6 @@
 // Claude (Anthropic) backend for screen analysis and voice/text answer fallback.
 //
-// Used by generateAnswer() in openai.js when the user picks Claude as the
+// Used by generateAnswer() in answers.js when the user picks Claude as the
 // screen-analysis provider, has only a Claude key configured, or OpenAI's
 // answer request fails and Claude is used as an automatic fallback.
 const { Anthropic } = require('@anthropic-ai/sdk');

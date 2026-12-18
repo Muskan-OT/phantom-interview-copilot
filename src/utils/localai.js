@@ -1,6 +1,7 @@
 const { Ollama } = require('ollama');
 const { getSystemPrompt } = require('./prompts');
-const { sendToRenderer, initializeNewSession, saveConversationTurn } = require('./openai');
+const { sendToRenderer } = require('./toRenderer');
+const { initializeNewSession, saveConversationTurn } = require('./answers');
 
 // ── State ──
 
