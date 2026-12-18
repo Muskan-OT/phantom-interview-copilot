@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const INVOKE = new Set([
     'capture-screen-still',
+    'check-api-key',
     'close-coding-overlay',
     'close-session',
     'generate-debrief',

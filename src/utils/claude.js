@@ -99,8 +99,20 @@ function describeClaudeError(error) {
     return error.message;
 }
 
+// B10: a free models lookup, to tell the user at once if a key they entered does not work.
+// Returns null when the key works, otherwise what is wrong in plain words.
+async function checkClaudeKey(apiKey) {
+    try {
+        await getClient(apiKey).models.list({ limit: 1 }, { maxRetries: 0, timeout: 10000 });
+        return null;
+    } catch (error) {
+        return describeClaudeError(error);
+    }
+}
+
 module.exports = {
     CLAUDE_MODEL,
     streamClaudeScreenAnswer,
     describeClaudeError,
+    checkClaudeKey,
 };

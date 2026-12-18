@@ -112,7 +112,7 @@ function setupStorageIpcHandlers() {
 
     ipcMain.handle('storage:set-api-key', async (event, apiKey) => {
         try {
-            storage.setApiKey(apiKey);
+            storage.setApiKey(typeof apiKey === 'string' ? apiKey.trim() : '');
             return { success: true };
         } catch (error) {
             console.error('Error setting API key:', error);

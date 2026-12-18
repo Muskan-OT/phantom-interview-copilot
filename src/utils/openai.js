@@ -10,7 +10,7 @@ const { BrowserWindow, ipcMain, net } = require('electron');
 const { spawn } = require('child_process');
 const { saveDebugAudio } = require('../audioUtils');
 const { getApiKey, getClaudeApiKey, getPreferences, updatePreference, saveSession, getSession } = require('../storage');
-const { streamClaudeScreenAnswer, describeClaudeError, CLAUDE_MODEL } = require('./claude');
+const { streamClaudeScreenAnswer, describeClaudeError, checkClaudeKey, CLAUDE_MODEL } = require('./claude');
 const latency = require('./latency');
 const { setSessionShortcuts } = require('./window');
 
@@ -124,6 +124,20 @@ function describeOpenAIError({ status, code, message = '' } = {}) {
 async function openAIErrorFrom(response) {
     const body = await response.json().catch(() => ({}));
     return new Error(describeOpenAIError({ status: response.status, code: body.error?.code, message: body.error?.message }));
+}
+
+// B10: a free models lookup, to tell the user at once if a key they entered does not work. It cannot see
+// an empty balance; that shows on the first answer. Returns null when the key works, otherwise the problem.
+async function checkOpenAIKey(apiKey) {
+    try {
+        const response = await net.fetch(`https://api.openai.com/v1/models/${ANSWER_MODEL}`, {
+            headers: { Authorization: `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(10000),
+        });
+        return response.ok ? null : (await openAIErrorFrom(response)).message;
+    } catch (error) {
+        return describeOpenAIError({ message: error.message });
+    }
 }
 
 function sendToRenderer(channel, data) {
@@ -1523,6 +1537,14 @@ function setupGeminiIpcHandlers(sessionRef) {
     });
 
     // B2: Claude-only sessions start no live session, so the renderer sends the profile and custom prompt (CV) here.
+    ipcMain.handle('check-api-key', async (event, provider, key) => {
+        if (typeof key !== 'string' || !key.trim() || key.length > 500) return { ok: false, error: 'That does not look like an API key.' };
+        const check = { openai: checkOpenAIKey, claude: checkClaudeKey }[provider];
+        if (!check) return { ok: false, error: 'Unknown provider' };
+        const error = await check(key.trim());
+        return { ok: !error, error };
+    });
+
     ipcMain.handle('start-new-session', async (event, profile, customPrompt) => {
         setSessionShortcuts(true);
         try {

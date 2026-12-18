@@ -245,6 +245,19 @@ export class MainView extends LitElement {
             border-color: var(--danger, #ef4444);
         }
 
+        .key-check {
+            font-size: var(--font-size-xs);
+            color: var(--text-muted);
+        }
+
+        .key-check.bad {
+            color: var(--danger, #ef4444);
+        }
+
+        .key-check:empty {
+            display: none;
+        }
+
         select {
             cursor: pointer;
             appearance: none;
@@ -631,6 +644,7 @@ export class MainView extends LitElement {
         _screenProvider: { state: true },
         _tokenError: { state: true },
         _keyError: { state: true },
+        _keyCheck: { state: true },
         // Local AI state
         _ollamaHost: { state: true },
         _ollamaModel: { state: true },
@@ -655,6 +669,7 @@ export class MainView extends LitElement {
         this._screenProvider = 'openai';
         this._tokenError = false;
         this._keyError = false;
+        this._keyCheck = {};
         this._showLocalHelp = false;
         this._ollamaHost = 'http://127.0.0.1:11434';
         this._ollamaModel = 'llama3.1';
@@ -845,6 +860,7 @@ export class MainView extends LitElement {
     async _saveGeminiKey(val) {
         this._geminiKey = val;
         this._keyError = false;
+        this._keyCheck = { ...this._keyCheck, openai: null };
         await phantom.storage.setApiKey(val);
         this.requestUpdate();
     }
@@ -879,8 +895,24 @@ export class MainView extends LitElement {
     async _saveClaudeKey(val) {
         this._claudeKey = val;
         this._keyError = false;
+        this._keyCheck = { ...this._keyCheck, claude: null };
         await phantom.storage.setClaudeApiKey(val);
         this.requestUpdate();
+    }
+
+    // B10: checks a key once its field is left, and says under the field whether it works.
+    async _checkKey(provider, value) {
+        const key = value.trim();
+        if (!key) return;
+        this._keyCheck = { ...this._keyCheck, [provider]: { text: 'Checking the key...' } };
+        const result = await window.electron.ipcRenderer.invoke('check-api-key', provider, key).catch(e => ({ ok: false, error: e.message }));
+        if ((provider === 'openai' ? this._geminiKey : this._claudeKey).trim() !== key) return; // edited while the check ran
+        this._keyCheck = { ...this._keyCheck, [provider]: result.ok ? { text: 'Key works.' } : { bad: true, text: result.error } };
+    }
+
+    _renderKeyCheck(provider) {
+        const check = this._keyCheck[provider];
+        return html`<div class="key-check ${check?.bad ? 'bad' : ''}" aria-live="polite">${check?.text || ''}</div>`;
     }
 
     async _saveScreenProvider(val) {
@@ -1041,11 +1073,13 @@ export class MainView extends LitElement {
                     placeholder="Needed for live listening (sk-...)"
                     .value=${this._geminiKey}
                     @input=${e => this._saveGeminiKey(e.target.value)}
-                    class=${this._keyError ? 'error' : ''}
+                    @change=${e => this._checkKey('openai', e.target.value)}
+                    class=${this._keyError || this._keyCheck.openai?.bad ? 'error' : ''}
                 />
                 <div class="form-hint">
                     <span class="link" @click=${() => this.onExternalLink('https://platform.openai.com/api-keys')}>Get OpenAI key</span>
                 </div>
+                ${this._renderKeyCheck('openai')}
             </div>
 
             <div class="form-group">
@@ -1055,11 +1089,13 @@ export class MainView extends LitElement {
                     placeholder="Optional (sk-ant-...)"
                     .value=${this._claudeKey}
                     @input=${e => this._saveClaudeKey(e.target.value)}
-                    class=${this._keyError ? 'error' : ''}
+                    @change=${e => this._checkKey('claude', e.target.value)}
+                    class=${this._keyError || this._keyCheck.claude?.bad ? 'error' : ''}
                 />
                 <div class="form-hint">
                     <span class="link" @click=${() => this.onExternalLink('https://console.anthropic.com/settings/keys')}>Get Claude key</span>
                 </div>
+                ${this._renderKeyCheck('claude')}
             </div>
 
             <div class="form-group">

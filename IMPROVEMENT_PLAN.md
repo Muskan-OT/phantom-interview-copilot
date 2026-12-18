@@ -420,7 +420,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - [ ] The Exam profile is missing from the answer prompt's profile map ([openai.js:165](src/utils/openai.js#L165)). Waits for S7, which decides whether exam use stays in the product.
   - [ ] Answers are forced to English ([openai.js:175](src/utils/openai.js#L175)), while the stored `selectedLanguage` setting does nothing. Needs a decision: answer in the interview's language, or remove the setting.
   - [x] ~~The "get API key" links still point to Google AI Studio and Groq.~~ The visible links in [MainView.js:995](src/components/views/MainView.js#L995) already go to OpenAI and Anthropic. Done: the two uncalled Google and Groq handlers in `PhantomApp.js` are removed.
-  - [ ] Saved API keys are never checked. Make one cheap test call on save and show a clear error.
+  - [x] Saved API keys are never checked. Done: when a key field on the start screen is left, main makes one free models lookup with it (`check-api-key`) and the field shows "Key works." or the problem in plain words, in red. The lookup cannot see an empty OpenAI balance; that still shows on the first answer. Checked in the real app with both providers stubbed: wrong keys, right keys, editing clears the result, and an empty field sends nothing. It also found that the OpenAI key was saved with any spaces pasted around it, which would fail in a session; it is now trimmed on save, like the Claude key.
   - [x] The emergency erase (`Ctrl+Shift+E`) asked the page to erase and quit 300 ms later, whatever happened. With the page busy for 2 s, the app quit with keys and history still on disk. Done: main now erases first ([window.js](src/utils/window.js), `emergencyErase`), and still tells the page.
   - [x] Every control was checked in the real app after S1, from an Electron script with a temp config. Shortcuts were captured instead of registered; screen capture and the AI call were stubbed, so nothing left the machine.
     - All 13 default shortcuts register: move, hide/show, click-through, next step, previous/next answer, scroll, analyze screen and erase.
@@ -486,7 +486,7 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - [x] The résumé parser: text and Markdown files, unsupported types, and text cleanup ([resumeParser.test.js](src/utils/resumeParser.test.js)). PDF and DOCX need sample files.
     - [x] The main-window preload: channel allowlist, no leak of the real `ipcRenderer`, and no Node use in page code ([preload.test.js](src/preload.test.js), S1).
   - **Done when:** `npm test` runs them, and every B fix lands with a test.
-  - **Status:** `npm test` runs 38 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
+  - **Status:** `npm test` runs 40 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
 
 - [ ] **T3. Electron smoke test plus a latency regression check**: M
   - **Done when:** A Playwright test using `_electron.launch` checks this flow against mocked AI providers:

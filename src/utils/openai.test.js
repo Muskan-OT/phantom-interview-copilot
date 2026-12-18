@@ -19,6 +19,7 @@ require.cache[claudePath] = {
     exports: {
         CLAUDE_MODEL: 'fake-claude',
         describeClaudeError: error => `Claude says: ${error.message}`,
+        checkClaudeKey: async key => (key === 'good-claude' ? null : 'Anthropic rejected the Claude API key.'),
         streamClaudeScreenAnswer: async args => {
             claudeCalls.push(args);
             if (claudeError) throw claudeError;
@@ -182,6 +183,33 @@ test('OpenAI failures are described in plain words with what to do (U2)', () => 
     assert.match(describeOpenAIError({ message: 'getaddrinfo ENOTFOUND api.openai.com' }), /Could not reach OpenAI/);
     assert.strictEqual(describeOpenAIError({ status: 400, message: 'Bad request' }), 'OpenAI error 400: Bad request');
     assert.strictEqual(describeOpenAIError({ message: 'Something else' }), 'Something else');
+});
+
+test('an entered key is checked with one free call, and problems come back in plain words (B10)', async t => {
+    const realFetch = globalThis.fetch;
+    t.after(() => (globalThis.fetch = realFetch));
+    const urls = [];
+    globalThis.fetch = async (url, init) => {
+        urls.push(String(url));
+        if (init.headers.Authorization === 'Bearer offline') throw new TypeError('fetch failed');
+        if (init.headers.Authorization === 'Bearer good') return Response.json({ id: 'gpt-4.1-mini' });
+        return Response.json({ error: { code: 'invalid_api_key', message: 'Incorrect API key provided' } }, { status: 401 });
+    };
+    setupGeminiIpcHandlers({ current: null });
+    const check = (provider, key) => handlers.get('check-api-key')(null, provider, key);
+
+    assert.deepStrictEqual(await check('openai', ' good '), { ok: true, error: null });
+    assert.match((await check('openai', 'bad')).error, /OpenAI rejected the API key/);
+    assert.match((await check('openai', 'offline')).error, /Could not reach OpenAI/);
+    assert.deepStrictEqual(urls, Array(3).fill('https://api.openai.com/v1/models/gpt-4.1-mini'), 'a free lookup, never a chat call');
+    assert.deepStrictEqual(await check('claude', 'good-claude'), { ok: true, error: null });
+    assert.match((await check('claude', 'bad')).error, /rejected the Claude API key/);
+    // Values from the page are checked before anything is sent.
+    assert.strictEqual((await check('gemini', 'x')).error, 'Unknown provider');
+    assert.strictEqual((await check('openai', { key: 'x' })).ok, false);
+    assert.strictEqual((await check('openai', '   ')).ok, false);
+    assert.strictEqual((await check('openai', 'x'.repeat(501))).ok, false);
+    assert.strictEqual(urls.length, 3);
 });
 
 test('a Claude-only session answers with the profile and CV it was started with (B2)', async () => {
