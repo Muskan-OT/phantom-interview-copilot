@@ -4,6 +4,7 @@ on:
     push:
         branches: [master, dev]
     pull_request:
+    workflow_dispatch:
 
 jobs:
     test:
@@ -34,3 +35,21 @@ jobs:
             # Ubuntu 24.04 blocks the user namespaces Chromium's sandbox needs; allow them so the app runs sandboxed, as shipped.
             - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             - run: xvfb-run -a npm run test:e2e
+
+    # T4: the app still packages on all three systems. Unsigned (R1). Only for pull requests and manual runs, not every
+    # push: the repository is private, and macOS runner minutes count ten times.
+    package:
+        if: github.event_name != 'push'
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [windows-latest, macos-latest, ubuntu-latest]
+        runs-on: ${{ matrix.os }}
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+                  cache: npm
+            - run: npm ci
+            - run: npm run package
