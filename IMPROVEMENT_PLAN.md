@@ -340,7 +340,8 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - **What was done** ([openai.js](src/utils/openai.js), `generateAnswer`):
     - A newer question cancels the answer being written, on both providers, and is answered at once. A voice question that arrives during a screen answer waits for it to finish instead, because the user asked for the screen answer with the key press.
     - A replaced answer keeps its partial text on screen, is not saved to history, shows no error, and triggers no provider fallback. The L1 line marks it `REPLACED`.
-    - Checked in an Electron script with a slow fake stream: voice replaces voice, screen replaces screen, voice waits for screen, and no error status reaches the window. Aborting stops an OpenAI stream within 7 ms and a Claude stream within 5 ms. A permanent version of this check needs T3.
+    - Checked in an Electron script with a slow fake stream: voice replaces voice, screen replaces screen, voice waits for screen, and no error status reaches the window. Aborting stops an OpenAI stream within 7 ms and a Claude stream within 5 ms.
+    - The permanent version is [e2e/answers.spec.js](e2e/answers.spec.js), on the Claude path, with a typed question standing in for a spoken one (both take the same path into `generateAnswer`). It checks that the cut-off request is aborted, that the cut-off answer keeps its first words in its own card, that a typed question is not sent until the screen answer finishes, and that no error status appears. It fails if the abort is removed, and if the wait for screen answers is removed.
 
 - [x] **B4. The Whisper fallback answers half-finished questions, sometimes twice**: M
   - **Why:** A 7-second timer starts when speech begins ([openai.js:890](src/utils/openai.js#L890)). A question longer than 7 seconds is transcribed from partial audio and answered, then answered again when the real transcript arrives.
@@ -476,17 +477,20 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - Prompt and model changes ship only with a score attached.
   - **Why it matters:** The current ~13k-character prompt grew by adding rules without measuring them, including a dedicated rule for one specific question ([openai.js:198](src/utils/openai.js#L198)).
 
-- [ ] **T2. Unit tests with `node:test` (no new dependencies)**: M
+- [x] **T2. Unit tests with `node:test` (no new dependencies)**: M · done
   - **Cover first:**
     - [x] The storage merge in `saveSession` ([storage.test.js](src/storage.test.js)).
     - [x] Session-id validation and settings writes (S2, [storage.test.js](src/storage.test.js)); the link allowlist ([externalLinks.test.js](src/utils/externalLinks.test.js)).
     - [x] `isAddressedToCandidate` and `isMeaningfulTranscript` ([openai.test.js](src/utils/openai.test.js)).
     - [x] The OpenAI streaming parser. It is now its own function, `readChatStream`; the test covers lines and UTF-8 characters split across chunks, and fails if the decoder stops streaming.
-    - [ ] Version comparison. It sits inside the Lit component in `PhantomApp.js` and needs moving out first.
+    - [x] Version comparison. It moved out of `PhantomApp.js` into `isNewerVersion` ([version.js](src/utils/version.js), [version.test.js](src/utils/version.test.js)). The test covers numbers compared as numbers (`0.10.0` after `0.9.0`) and malformed versions, which never count as an update. Checked in the real app: a newer version on GitHub shows the update notice, the same version does not.
     - [x] The résumé parser: text and Markdown files, unsupported types, and text cleanup ([resumeParser.test.js](src/utils/resumeParser.test.js)). PDF and DOCX need sample files.
     - [x] The main-window preload: channel allowlist, no leak of the real `ipcRenderer`, and no Node use in page code ([preload.test.js](src/preload.test.js), S1).
   - **Done when:** `npm test` runs them, and every B fix lands with a test.
-  - **Status:** `npm test` runs 40 tests. The B10 window fix and the S1 app check were run in throwaway Electron scripts, not permanent tests: tests that need Electron belong to T3.
+  - **Status:** `npm test` runs 42 tests. Every finished B fix now has a permanent test. B2, B4, B5, B7, B8, B9 and the B10 key check are unit tests. The fixes that need the real app are Playwright tests (T3):
+    - B3, answers replacing each other: [answers.spec.js](e2e/answers.spec.js).
+    - B8 and the B10 emergency erase: [controls.spec.js](e2e/controls.spec.js).
+    - The B10 window fix: [controls.spec.js](e2e/controls.spec.js) pages through answers while the coding overlay is open. With the old code, the shortcut reached the overlay and the test fails.
 
 - [x] **T3. Electron smoke test plus a latency regression check**: M · done
   - **Done when:** A Playwright test using `_electron.launch` checks this flow against mocked AI providers:
@@ -513,11 +517,12 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - `Ctrl+Enter` starts a session only with a key;
     - answers can be paged and scrolled;
     - `+` sends the screen;
-    - listening, answer length (button and `Ctrl+Shift+L`) and the coding overlay work;
+    - listening, answer length (button and `Ctrl+Shift+L`) and the coding overlay work, and shortcuts still reach the main window while the overlay is open (B10);
     - a changed keybind replaces the old one;
     - the page logs no errors.
   - **Kill switch:** the controls test lets the app really quit. It freezes the page for 2 s, presses `Ctrl+Shift+E`, and checks that the window is hidden at once, that the app exits within 3 s, and that `credentials.json`, `credentials.enc` and the history file are gone. Two regressions were tried and both fail the test: skipping the erase in the main process ("credentials.enc left"), and registering `+` outside a session.
-  - Both tests start the app through [e2e/launch.js](e2e/launch.js). The app's update check still calls GitHub at startup and gets a 404, because the repository is private (R3). The controls test ignores that one error. Answering the request inside the test worked locally, but on CI the app sent it before the test could catch it.
+  - **Answers replacing each other (B3):** [e2e/answers.spec.js](e2e/answers.spec.js), described under B3.
+  - All three tests start the app through [e2e/launch.js](e2e/launch.js). The app's update check still calls GitHub at startup and gets a 404, because the repository is private (R3). The controls test ignores that one error. Answering the request inside the test worked locally, but on CI the app sent it before the test could catch it.
   - Without a window manager (CI's virtual screen) a window cannot be minimized, so on Linux the test checks that the minimize button calls the window's minimize, not the result.
   - **Not yet:** the stream is generated, not recorded from a real session; record one when L1 runs live. The key check and the accessibility audit are still throwaway scripts.
 

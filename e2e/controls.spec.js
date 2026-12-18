@@ -194,7 +194,7 @@ test('every shortcut, the window buttons and the kill switch work', async () => 
         await expect.poll(length).not.toBe(second);
     });
 
-    await test.step('the coding overlay opens and closes', async () => {
+    await test.step('the coding overlay opens and closes, and shortcuts still reach the main window while it is open (B10)', async () => {
         const overlayOpen = () =>
             app.evaluate(({ BrowserWindow }) =>
                 BrowserWindow.getAllWindows().some(w => !w.isDestroyed() && w.webContents.getURL().endsWith('coding-overlay.html'))
@@ -203,6 +203,9 @@ test('every shortcut, the window buttons and the kill switch work', async () => 
             page.evaluate(() => document.querySelector('phantom-app').shadowRoot.querySelector('assistant-view')._toggleCodingOverlay());
         await toggle();
         await expect.poll(overlayOpen).toBe(true);
+        const index = await appState('currentResponseIndex');
+        await press('Ctrl+[');
+        await expect.poll(() => appState('currentResponseIndex')).toBe(index - 1);
         await toggle();
         await expect.poll(overlayOpen).toBe(false);
     });

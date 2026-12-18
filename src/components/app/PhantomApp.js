@@ -9,6 +9,7 @@ import '../views/OnboardingView.js';
 import '../views/AICustomizeView.js';
 import '../views/FeedbackView.js';
 import '../views/DebriefView.js';
+import { isNewerVersion } from '../../utils/version.js';
 
 export class PhantomApp extends LitElement {
     static styles = css`
@@ -525,13 +526,7 @@ export class PhantomApp extends LitElement {
             const res = await fetch('https://raw.githubusercontent.com/muneebanwar69/phantom-interview-copilot/refs/heads/master/package.json');
             if (!res.ok) return;
             const remote = await res.json();
-            const remoteVersion = remote.version;
-
-            const toNum = v => v.split('.').map(Number);
-            const [rMaj, rMin, rPatch] = toNum(remoteVersion);
-            const [lMaj, lMin, lPatch] = toNum(this._localVersion);
-
-            if (rMaj > lMaj || (rMaj === lMaj && rMin > lMin) || (rMaj === lMaj && rMin === lMin && rPatch > lPatch)) {
+            if (isNewerVersion(remote.version, this._localVersion)) {
                 this._updateAvailable = true;
                 this.requestUpdate();
             }
