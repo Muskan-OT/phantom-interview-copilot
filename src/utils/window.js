@@ -2,6 +2,7 @@ const { BrowserWindow, globalShortcut, ipcMain, screen } = require('electron');
 const path = require('node:path');
 const storage = require('../storage');
 const latency = require('./latency');
+const { closeCodingOverlay, setCodingOverlayVisible } = require('./codingOverlay');
 
 let mouseEventsIgnored = false;
 
@@ -170,13 +171,41 @@ function getDefaultKeybinds() {
 const MODIFIER = /^(Command|Cmd|Control|Ctrl|CommandOrControl|CmdOrCtrl|Alt|Option|AltGr|Shift|Super|Meta)\+/i;
 let sessionActive = false;
 let bareShortcuts = [];
+// Keys another app held when Phantom asked (often a second Phantom still open). Asked for again every few seconds,
+// so they start working once that app lets go; before, they stayed dead until Phantom restarted.
+const waiting = new Map();
+let retryTimer = null;
+
+function retryWaiting() {
+    for (const [accelerator, { handler, label }] of waiting) {
+        if (globalShortcut.register(accelerator, handler)) {
+            waiting.delete(accelerator);
+            console.log(`Registered ${label}: ${accelerator} (another app had it)`);
+        }
+    }
+    if (!waiting.size) {
+        clearInterval(retryTimer);
+        retryTimer = null;
+    }
+}
+
+// Hides or shows Phantom, and the Code Assistant with it.
+function toggleVisibility(mainWindow) {
+    const visible = !mainWindow.isVisible();
+    if (visible) mainWindow.showInactive();
+    else mainWindow.hide();
+    setCodingOverlayVisible(visible);
+}
 
 function setSessionShortcuts(active) {
     if (active === sessionActive) return;
     sessionActive = active;
     for (const { accelerator, handler, label } of bareShortcuts) {
         if (active) tryRegister(accelerator, handler, label);
-        else globalShortcut.unregister(accelerator);
+        else {
+            globalShortcut.unregister(accelerator);
+            waiting.delete(accelerator);
+        }
     }
 }
 
@@ -197,7 +226,9 @@ function tryRegister(accelerator, handler, label) {
         if (globalShortcut.register(accelerator, handler)) {
             console.log(`Registered ${label}: ${accelerator}`);
         } else {
-            console.warn(`Failed to register ${label} (${accelerator}) - invalid accelerator, or already in use by another app.`);
+            console.warn(`${label} (${accelerator}) is in use by another app; asking again every 3 seconds.`);
+            waiting.set(accelerator, { handler, label });
+            retryTimer ??= setInterval(retryWaiting, 3000);
         }
     } catch (error) {
         console.error(`Failed to register ${label} (${accelerator}):`, error);
@@ -210,6 +241,7 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, liveSession
     // Unregister all existing shortcuts
     globalShortcut.unregisterAll();
     bareShortcuts = [];
+    waiting.clear();
 
     const primaryDisplay = screen.getPrimaryDisplay();
     const { width, height } = primaryDisplay.workAreaSize;
@@ -246,11 +278,7 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, liveSession
     registerShortcut(
         keybinds.toggleVisibility,
         () => {
-            if (mainWindow.isVisible()) {
-                mainWindow.hide();
-            } else {
-                mainWindow.showInactive();
-            }
+            toggleVisibility(mainWindow);
         },
         'toggleVisibility'
     );
@@ -340,6 +368,7 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, liveSession
             console.log('Emergency Erase triggered!');
             if (mainWindow && !mainWindow.isDestroyed()) {
                 mainWindow.hide();
+                closeCodingOverlay();
 
                 if (liveSessionRef.current) {
                     liveSessionRef.current.close();
@@ -403,11 +432,7 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, liveSessionRef) {
                 return { success: false, error: 'Window has been destroyed' };
             }
 
-            if (mainWindow.isVisible()) {
-                mainWindow.hide();
-            } else {
-                mainWindow.showInactive();
-            }
+            toggleVisibility(mainWindow);
             return { success: true };
         } catch (error) {
             console.error('Error toggling window visibility:', error);

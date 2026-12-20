@@ -470,6 +470,13 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - Settings lists Emergency Erase. Help lists it too, with Analyze Screen and Answer Length.
     - [controls.spec.js](e2e/controls.spec.js) changes a shortcut in Settings, resets them all, and sends a partial list; each step fails against the old code. It also checks that the erase removes the saved custom prompt.
   - [x] A screen capture that gave no answer left the live view "analyzing", and from then on Analyze Screen and `+` did nothing for the rest of the session. This happens when the screen stream is not ready yet or a frame fails to encode. Done: the capture is awaited from start to send, and the state clears when it ends ([AssistantView.js](src/components/views/AssistantView.js), `handleScreenAnswer`). [controls.spec.js](e2e/controls.spec.js) presses `+` twice, also on the numeric keypad; the second press failed before.
+  - [x] A shortcut another app held at start stayed dead until Phantom restarted. Found on the user's machine: Phantom opened while an older copy was still running, got none of its 13 keys, and kept none after the old copy closed. Done: a key that is taken is asked for again every 3 seconds until it is free ([window.js](src/utils/window.js), `retryWaiting`). [window.test.js](src/utils/window.test.js) fails against the old code; checked in the real app with a second process holding `Ctrl+\`.
+  - [x] The Code Assistant (coding overlay) showed on shared screens and in the taskbar: unlike the main window, it had no content protection. The hide key also left it on screen. Done ([codingOverlay.js](src/utils/codingOverlay.js)):
+    - It is left out of screen capture, kept off the taskbar, and shown without taking focus.
+    - `Ctrl+\` hides and shows it with the main window, and the emergency erase closes it first.
+    - It now opens by itself when an answer has code. The answer prompt writes code only when the question asks for it. The old trigger, a keyword list on the question, matched words like "string", "tree" and "search", so it is no longer used here.
+    - The toolbar button follows the window's real state, including when the window opens by itself or closes from its own button.
+    - [codingOverlay.test.js](src/utils/codingOverlay.test.js) and [app.spec.js](e2e/app.spec.js) cover it.
 
 ---
 

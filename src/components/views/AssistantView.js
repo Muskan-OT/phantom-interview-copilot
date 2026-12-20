@@ -751,6 +751,7 @@ export class AssistantView extends LitElement {
                 ipcRenderer.on('navigate-next-response', () => this.navigateToNextResponse()),
                 ipcRenderer.on('scroll-response-up', () => this.scrollResponseUp()),
                 ipcRenderer.on('scroll-response-down', () => this.scrollResponseDown()),
+                ipcRenderer.on('coding-overlay-state', (_, open) => (this._overlayOpen = open)), // it also opens by itself, and closes from its own button
             ];
         }
 
@@ -794,13 +795,7 @@ export class AssistantView extends LitElement {
     async _toggleCodingOverlay() {
         if (window.electron) {
             const { ipcRenderer } = window.electron;
-            if (this._overlayOpen) {
-                await ipcRenderer.invoke('close-coding-overlay');
-                this._overlayOpen = false;
-            } else {
-                await ipcRenderer.invoke('open-coding-overlay', '', '');
-                this._overlayOpen = true;
-            }
+            await ipcRenderer.invoke(this._overlayOpen ? 'close-coding-overlay' : 'open-coding-overlay', '', '');
         }
     }
 

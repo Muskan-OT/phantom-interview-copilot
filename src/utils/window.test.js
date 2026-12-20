@@ -8,13 +8,14 @@ const displays = [
 ];
 let picked = 'auto';
 const held = new Set();
+const heldByOthers = new Set();
 const fake = (name, exports) => {
     require.cache[require.resolve(name)] = { id: name, filename: name, loaded: true, exports };
 };
 fake('electron', {
     BrowserWindow: function () {},
     globalShortcut: {
-        register: accelerator => held.add(accelerator) && true,
+        register: accelerator => !heldByOthers.has(accelerator) && held.add(accelerator) && true,
         unregister: accelerator => held.delete(accelerator),
         unregisterAll: () => held.clear(),
     },
@@ -67,4 +68,31 @@ test('a shortcut without a modifier is held only during a session (B8)', () => {
 
     update({ ...keybinds, analyzeScreen: 'Ctrl+Shift+S' });
     assert.ok(held.has('Ctrl+Shift+S'), 'with a modifier it works outside a session');
+});
+
+test('a shortcut another app holds is taken as soon as that app lets go (B10)', t => {
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const update = keybinds => updateGlobalShortcuts(keybinds, {}, () => {}, { current: null });
+    const keybinds = getDefaultKeybinds();
+    // Another copy of Phantom, still open, holds the kill switch and the hide key.
+    heldByOthers.add(keybinds.emergencyErase).add(keybinds.toggleVisibility);
+    update(keybinds);
+    assert.ok(!held.has(keybinds.emergencyErase) && held.has(keybinds.moveUp));
+
+    heldByOthers.delete(keybinds.toggleVisibility);
+    t.mock.timers.tick(3000);
+    assert.ok(held.has(keybinds.toggleVisibility), 'taken once it is free');
+    assert.ok(!held.has(keybinds.emergencyErase));
+
+    heldByOthers.clear();
+    t.mock.timers.tick(3000);
+    assert.ok(held.has(keybinds.emergencyErase), 'the kill switch too');
+
+    // A key the user has since changed is not taken later.
+    heldByOthers.add(keybinds.toggleClickThrough);
+    update(keybinds);
+    update({ ...keybinds, toggleClickThrough: 'Ctrl+Shift+M' });
+    heldByOthers.clear();
+    t.mock.timers.tick(3000);
+    assert.ok(!held.has(keybinds.toggleClickThrough) && held.has('Ctrl+Shift+M'));
 });

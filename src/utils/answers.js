@@ -8,7 +8,7 @@ const redact = require('./redact');
 const { resetSessionCost, addTokens } = require('./sessionCost');
 const { ANSWER_MODEL } = require('./openaiModels');
 const { describeOpenAIError } = require('./openaiErrors');
-const { isAddressedToCandidate, isCodingQuestion, isMeaningfulTranscript } = require('./questionDetection');
+const { isAddressedToCandidate, isMeaningfulTranscript } = require('./questionDetection');
 const { streamOpenAIAnswer, openAIUsage } = require('./openaiAnswer');
 const { sendToRenderer, showCost } = require('./toRenderer');
 
@@ -349,17 +349,6 @@ async function answerQuestion(questionText, imageBase64, imagePrompt, trace, ans
 
     latency.begin(trace);
 
-    // Feature 3: If the coding overlay is already open, send the question to it.
-    // We never auto-open it — the user controls that via the toolbar button.
-    if (questionText && isCodingQuestion(questionText)) {
-        try {
-            const { notifyOverlayIfOpen } = require('./codingOverlay');
-            notifyOverlayIfOpen(questionText);
-        } catch (e) {
-            /* overlay not available */
-        }
-    }
-
     // Build the user message (text and/or image).
     let userContent;
     let revises = false;
@@ -502,13 +491,13 @@ async function answerQuestion(questionText, imageBase64, imagePrompt, trace, ans
             }
         }
 
-        // Feature 3: Push completed solution to overlay if it's open
-        if (fullText.trim() && isCodingQuestion(questionText || '')) {
+        // Feature 3: the answer has code only when the question asked for it (see the prompt's rules), so its code
+        // goes to the Code Assistant, which opens by itself. A keyword test on the question fired on "string" or "tree".
+        if (fullText.includes('```')) {
             try {
-                const { updateCodingOverlay } = require('./codingOverlay');
-                updateCodingOverlay(fullText.trim());
+                require('./codingOverlay').showCodingAnswer(questionText || 'The problem on your screen', fullText.trim());
             } catch (e) {
-                /* overlay not open or not available */
+                console.error('Could not show the code in the Code Assistant:', e);
             }
         }
 

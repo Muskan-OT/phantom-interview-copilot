@@ -100,40 +100,6 @@ function isAddressedToCandidate(text) {
     return true;
 }
 
-// Feature 3: Coding question detection
-function isCodingQuestion(text) {
-    if (!text) return false;
-    const lower = text.toLowerCase();
-    const codingKeywords = [
-        'write a function',
-        'implement',
-        'code',
-        'algorithm',
-        'leetcode',
-        'binary',
-        'array',
-        'string',
-        'linked list',
-        'tree',
-        'graph',
-        'dynamic programming',
-        'sort',
-        'search',
-        'recursion',
-        'complexity',
-        'big o',
-        'data structure',
-        'write code',
-        'programming',
-        'debug',
-        'fix this code',
-        'what does this code',
-        'output of',
-        'time complexity',
-    ];
-    return codingKeywords.some(kw => lower.includes(kw));
-}
-
 // Junk transcripts the model hallucinates on silence/noise — ignore them.
 function isMeaningfulTranscript(text) {
     const t = (text || '').trim();
@@ -147,4 +113,4 @@ function isMeaningfulTranscript(text) {
     return true;
 }
 
-module.exports = { isAddressedToCandidate, isCodingQuestion, isMeaningfulTranscript };
+module.exports = { isAddressedToCandidate, isMeaningfulTranscript };

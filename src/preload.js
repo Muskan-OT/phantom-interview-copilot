@@ -52,6 +52,7 @@ const SEND = new Set(['latency-mark', 'update-keybinds', 'view-changed']);
 const ON = new Set([
     'clear-sensitive-data',
     'click-through-toggled',
+    'coding-overlay-state',
     'debrief-ready',
     'navigate-next-response',
     'navigate-previous-response',

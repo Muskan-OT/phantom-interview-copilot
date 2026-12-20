@@ -121,6 +121,13 @@ test('a session streams an answer without long frames and ends with a debrief', 
     const cost = ((10 * 5 + pieces * 25) / 1e6).toFixed(2);
     await expect(page.getByText(`~$${cost} · ${((10 + pieces) / 1000).toFixed(1)}k tokens`)).toBeVisible();
 
+    // The answer has code, so the Code Assistant opens by itself with the question and the code.
+    const overlayPage = () => app.windows().find(w => w.url().endsWith('coding-overlay.html'));
+    await expect.poll(overlayPage).toBeTruthy();
+    await expect(overlayPage().locator('#questionText')).toHaveText(QUESTION);
+    await expect(overlayPage().locator('#solutionBody')).toContainText('function step1');
+    await expect(page.locator('.overlay-btn.active'), 'the toolbar button shows it open').toBeVisible();
+
     // L13: main saves each answered question itself, in the background, before the session ends.
     const historyDir = path.join(configDir, 'history');
     const saved = () => {
