@@ -7,6 +7,15 @@ module.exports = {
             unpack: '**/{onnxruntime-node,onnxruntime-common,@huggingface/transformers,sharp,@img}/**',
         },
         extraResource: ['./src/assets/SystemAudioDump'],
+        // Never ship a local .env (it can hold an API key), test output, tests or files only developers use.
+        ignore: [
+            /^\/\.env(\.|$)/,
+            /^\/(e2e|test-results|playwright-report|\.github)(\/|$)/,
+            /\.test\.js$/,
+            /^\/(IMPROVEMENT_PLAN|AGENTS)\.md$/,
+            /^\/(eslint|playwright)\.config\.js$/,
+            /^\/\.prettier/,
+        ],
         name: 'Phantom',
         icon: 'src/assets/logo',
         // use `security find-identity -v -p codesigning` to find your identity

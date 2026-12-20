@@ -15,7 +15,19 @@ A real-time AI assistant that provides contextual help during interviews, sales 
 - **Fully customizable keyboard shortcuts**, background transparency, and color theme
 - **Transparent, always-on-top overlay** with an optional click-through mode
 
-## Setup
+## Install on Windows (no coding needed)
+
+1. Get `Phantom-<version> Setup.exe` from whoever shares it with you.
+2. Double-click it. The installer is not signed yet, so Windows may say "Windows protected your PC": click **More info**, then **Run anyway**.
+3. Phantom installs and opens by itself, and adds a Desktop and a Start-menu shortcut.
+4. Enter your own **OpenAI API key** ([get one](https://platform.openai.com/api-keys)). Each person needs their own key; what Phantom uses is billed to that key.
+5. Optional: upload your CV under **AI Customization**, so answers about your background use it.
+
+To uninstall: Windows Settings → Apps → Phantom. Your settings and history stay in `%APPDATA%\phantom-config` until you delete them, or use Emergency Erase before uninstalling.
+
+To build the installer yourself: `npm install`, then `npm run make`. It is written to `out/make/squirrel.windows/x64/`. A local `.env` and test files are left out of it ([forge.config.js](forge.config.js)).
+
+## Setup (from source)
 
 1. **Install dependencies**: `npm install`
 2. **Run the app**: `npm start`
