@@ -69,6 +69,24 @@ export class PhantomApp extends LitElement {
             -webkit-app-region: drag;
         }
 
+        .back-to-session {
+            margin-right: var(--space-md);
+            padding: 3px 10px;
+            border: 1px solid var(--accent);
+            border-radius: var(--radius-sm);
+            background: none;
+            color: var(--text-primary);
+            font-size: 11px;
+            font-family: inherit;
+            white-space: nowrap;
+            cursor: pointer;
+            -webkit-app-region: no-drag;
+        }
+
+        .back-to-session:hover {
+            background: var(--bg-hover);
+        }
+
         .top-drag-bar.hidden {
             display: none;
         }
@@ -698,7 +716,7 @@ export class PhantomApp extends LitElement {
     }
 
     async handleClose() {
-        if (this.currentView === 'assistant') {
+        if (this.sessionActive) {
             phantom.stopCapture();
             if (window.electron) {
                 const { ipcRenderer } = window.electron;
@@ -1071,8 +1089,34 @@ export class PhantomApp extends LitElement {
                 <div class="sidebar-brand"></div>
                 <nav class="sidebar-nav">
                     ${
-                        isLive
+                        this.sessionActive
                             ? html`
+                                  ${
+                                      isLive
+                                          ? ''
+                                          : html`<button
+                                                class="nav-item"
+                                                @click=${() => {
+                                                    this._sidebarOpen = false;
+                                                    this.navigate('assistant');
+                                                }}
+                                            >
+                                                <svg
+                                                    xmlns="http://www.w3.org/2000/svg"
+                                                    width="15"
+                                                    height="15"
+                                                    viewBox="0 0 24 24"
+                                                    fill="none"
+                                                    stroke="currentColor"
+                                                    stroke-width="2"
+                                                    stroke-linecap="round"
+                                                    stroke-linejoin="round"
+                                                >
+                                                    <path d="M19 12H5M12 19l-7-7 7-7" />
+                                                </svg>
+                                                Back to Session
+                                            </button>`
+                                  }
                                   <button
                                       class="nav-item nav-item-danger"
                                       @click=${() => {
@@ -1219,8 +1263,13 @@ export class PhantomApp extends LitElement {
                     >
                         <span></span><span></span><span></span>
                     </button>
-                    <span class="top-drag-bar-title">Phantom</span>
+                    ${this.sessionActive ? '' : html`<span class="top-drag-bar-title">Phantom</span>`}
                     <div class="drag-region"></div>
+                    ${
+                        this.sessionActive && !isLive
+                            ? html`<button class="back-to-session" @click=${() => this.navigate('assistant')}>← Back to session</button>`
+                            : ''
+                    }
                 </div>
                 ${this.renderSidebar()}
                 <div class="content ${isLive ? 'live' : ''}">

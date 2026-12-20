@@ -139,8 +139,22 @@ test('a session streams an answer without long frames and ends with a debrief', 
     };
     await expect.poll(saved).toEqual({ question: QUESTION, answered: true, debrief: 'null' });
 
-    await page.getByRole('button', { name: 'Menu' }).click();
-    await page.getByTitle('End session and get debrief').click();
+    // From another page (Settings) during a session, the top bar and the menu lead back to it, with the answer still there.
+    const menu = page.getByRole('button', { name: 'Menu' });
+    await menu.click();
+    await page.getByTitle('Settings', { exact: true }).click();
+    await page.getByRole('button', { name: '← Back to session' }).click();
+    await expect(page.locator('#responseContainer')).toContainText('END-OF-ANSWER');
+    await menu.click();
+    await page.getByTitle('Settings', { exact: true }).click();
+    await menu.click();
+    await page.getByRole('button', { name: 'Back to Session', exact: true }).click();
+    await expect(page.locator('#responseContainer')).toContainText('END-OF-ANSWER');
+
+    // Ended from another page: the red dot ends the session with a debrief; it used to quit the app there.
+    await menu.click();
+    await page.getByTitle('Settings', { exact: true }).click();
+    await page.getByTitle('Close').click();
     await expect(page.getByText('The candidate answered clearly.')).toBeVisible({ timeout: 30000 });
 
     const requests = await app.evaluate(() => globalThis.__claudeRequests);

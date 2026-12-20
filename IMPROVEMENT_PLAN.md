@@ -702,6 +702,13 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - **Checked** with the real answer model (gpt-4.1-mini, the app's prompt and a sample CV): 3 questions in quick and full mode, before and after. Quick went from 0 bullets and 77–156 words to 4 bullets and 63–87 words. Every answer now starts with a spoken lead-in, and full mode stays in paragraphs. Seen by eye on 3 questions only; T1 is the real check.
   - Left as is: the questions were asked one at a time, so all full answers began "Sure, so…". In a session the earlier answers are in the conversation, which is what "vary it" relies on.
 
+- [x] **U8. A way back to the session from other pages**: S · done
+  - **Why:** During a session, opening Settings, History or another page from the menu left no way back. The menu showed "End Session" only on the session page and had no Session entry. On those pages the red close dot quit the whole app, where on the session page it ends the session with a debrief.
+  - **Done** ([PhantomApp.js](src/components/app/PhantomApp.js)):
+    - While a session runs, other pages show "← Back to session" in the top bar, and the menu has "Back to Session" and "End Session".
+    - The red dot ends a running session from any page.
+    - [app.spec.js](e2e/app.spec.js) goes to Settings mid-session, comes back both ways with the answer still there, and ends the session from Settings.
+
 ---
 
 ## Suggested order
