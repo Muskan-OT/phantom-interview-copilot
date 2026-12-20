@@ -258,6 +258,13 @@ From the main screen, the first `+` press also waits for the live-audio connecti
       - Measure each option with L1 and score it with T1.
     - **Wrong matches:** a wrong match shows a confident, wrong answer. Prefer falling through to the normal path when unsure.
     - **Follow-ups:** questions such as "tell me more about that" depend on what was just said, so they need the normal path.
+  - **Tried on 2026-12-20, not built.** With a sample CV and the app's real prompt (scripts kept out of the repo):
+    - Preparing works: one `gpt-6-luna` call wrote 12 answers, each with 6 other wordings of its question, in 14 s, for about $0.0013.
+    - Matching does not, in either form. The test used 19 CV questions worded differently from the prepared ones and 15 that must not match, including near-misses such as "What did you not like about Careem?" and "How would you design a ride pricing system from scratch?".
+      - Keyword overlap: at the setting with no wrong answer for a CV question, 12 of 19 matched, and "What did you not like about Careem?" got the "What did you work on at Careem" answer. Stricter: 5 of 19.
+      - Embeddings (`text-embedding-3-small`): 19 of 19 CV questions matched, but the near-misses scored 0.69–0.81, as high as real matches (0.62–0.94), so no threshold keeps them out. One lookup took about 0.5 s.
+    - What it would save: after the model switch (L11), a CV answer's first word comes about 0.75 s after the request, with the CV already in OpenAI's prompt cache from the session warm-up (L4). A 0.5 s lookup saves little, and a wrong match shows a confident, wrong answer.
+    - Decision for now: CV questions go through the normal path. The CV is part of the cached prompt, so it is "pre-loaded" before the first question. Revisit if T1 shows CV answers are slow, or if a matcher can be found that rejects near-misses.
   - **Done when:**
     - Prepared answers are generated from the CV, editable, stored only on the device, and deleted along with the CV (see U1).
     - T1 includes CV questions and paraphrases of them. The wrong-match rate is measured and stays under an agreed limit.
