@@ -1108,7 +1108,7 @@ export class MainView extends LitElement {
             <div class="form-group">
                 <label class="form-label">Screen Analyzer</label>
                 <select aria-label="Screen Analyzer" @change=${e => this._saveScreenProvider(e.target.value)}>
-                    <option value="openai" ?selected=${this._screenProvider === 'openai'}>OpenAI (gpt-4.1-mini)</option>
+                    <option value="openai" ?selected=${this._screenProvider === 'openai'}>OpenAI (gpt-6-luna)</option>
                     <option value="claude" ?selected=${this._screenProvider === 'claude'}>Claude (Opus 5)</option>
                 </select>
                 <div class="form-hint">

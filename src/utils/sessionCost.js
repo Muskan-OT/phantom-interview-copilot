@@ -1,7 +1,7 @@
 // U3: an estimate of what the current session has cost, from the token counts each API reports.
-// US$ per million tokens, standard tier, from OpenAI's and Anthropic's price pages on 2026-12-18.
+// US$ per million tokens, standard tier, from OpenAI's and Anthropic's price pages on 2026-12-18 (gpt-6-luna: 2026-12-20).
 const PRICES = {
-    'gpt-4.1-mini': { input: 0.4, cached: 0.1, output: 1.6 },
+    'gpt-6-luna': { input: 0.1, cached: 0.01, output: 0.5 },
     'gpt-4o-mini-transcribe': { input: 3, output: 5 }, // input is audio; the short text prompt costs less, so this is a slight overestimate
     'claude-opus-5': { input: 5, cached: 0.5, cacheWrite: 6.25, output: 25 },
 };

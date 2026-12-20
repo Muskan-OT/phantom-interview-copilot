@@ -6,7 +6,7 @@ const { streamClaudeScreenAnswer, describeClaudeError, CLAUDE_MODEL } = require(
 const latency = require('./latency');
 const redact = require('./redact');
 const { resetSessionCost, addTokens } = require('./sessionCost');
-const { ANSWER_MODEL } = require('./openaiModels');
+const { ANSWER_MODEL, ANSWER_REASONING } = require('./openaiModels');
 const { describeOpenAIError } = require('./openaiErrors');
 const { isAddressedToCandidate, isMeaningfulTranscript } = require('./questionDetection');
 const { streamOpenAIAnswer, openAIUsage } = require('./openaiAnswer');
@@ -279,12 +279,13 @@ function warmUpAnswers(apiKey) {
     }
     const messages = [
         { role: 'system', content: buildAnswerSystemPrompt(currentProfile, currentCustomPrompt) },
-        { role: 'user', content: 'ok' },
+        { role: 'user', content: 'Reply with only: ok' },
     ];
     net.fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: ANSWER_MODEL, max_tokens: 1, messages }),
+        // gpt-6-luna rejects a reply cut short by the limit, so the limit leaves room for the one word asked for.
+        body: JSON.stringify({ model: ANSWER_MODEL, reasoning_effort: ANSWER_REASONING, max_completion_tokens: 16, messages }),
     })
         .then(res => res.json())
         .then(json => showCost(addTokens(ANSWER_MODEL, openAIUsage(json.usage))))

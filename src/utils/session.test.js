@@ -198,7 +198,7 @@ test('an entered key is checked with one free call, and problems come back in pl
     globalThis.fetch = async (url, init) => {
         urls.push(String(url));
         if (init.headers.Authorization === 'Bearer offline') throw new TypeError('fetch failed');
-        if (init.headers.Authorization === 'Bearer good') return Response.json({ id: 'gpt-4.1-mini' });
+        if (init.headers.Authorization === 'Bearer good') return Response.json({ id: 'gpt-6-luna' });
         return Response.json({ error: { code: 'invalid_api_key', message: 'Incorrect API key provided' } }, { status: 401 });
     };
     setupSessionIpcHandlers({ current: null });
@@ -207,7 +207,7 @@ test('an entered key is checked with one free call, and problems come back in pl
     assert.deepStrictEqual(await check('openai', ' good '), { ok: true, error: null });
     assert.match((await check('openai', 'bad')).error, /OpenAI rejected the API key/);
     assert.match((await check('openai', 'offline')).error, /Could not reach OpenAI/);
-    assert.deepStrictEqual(urls, Array(3).fill('https://api.openai.com/v1/models/gpt-4.1-mini'), 'a free lookup, never a chat call');
+    assert.deepStrictEqual(urls, Array(3).fill('https://api.openai.com/v1/models/gpt-6-luna'), 'a free lookup, never a chat call');
     assert.deepStrictEqual(await check('claude', 'good-claude'), { ok: true, error: null });
     assert.match((await check('claude', 'bad')).error, /rejected the Claude API key/);
     // Values from the page are checked before anything is sent.
@@ -248,7 +248,7 @@ test('the session cost counts an OpenAI answer from its usage block, cached inpu
     const costs = sent.filter(([channel]) => channel === 'session-cost').map(([, total]) => total);
     assert.deepStrictEqual(costs[0], { tokens: 0, cost: 0 }, 'a new session starts at zero');
     assert.strictEqual(costs.at(-1).tokens, 5200);
-    assert.ok(Math.abs(costs.at(-1).cost - (1000 * 0.4 + 4000 * 0.1 + 200 * 1.6) / 1e6) < 1e-12, String(costs.at(-1).cost));
+    assert.ok(Math.abs(costs.at(-1).cost - (1000 * 0.1 + 4000 * 0.01 + 200 * 0.5) / 1e6) < 1e-12, String(costs.at(-1).cost));
 });
 
 test('a Claude-only session answers with the profile and CV it was started with (B2)', async () => {

@@ -1,6 +1,6 @@
 const { getApiKey, getClaudeApiKey } = require('../storage');
 const { streamClaudeScreenAnswer, describeClaudeError } = require('./claude');
-const { ANSWER_MODEL } = require('./openaiModels');
+const { ANSWER_MODEL, ANSWER_REASONING } = require('./openaiModels');
 const { openAIErrorFrom } = require('./openaiErrors');
 
 // Feature 6: Session debrief generation. Returns null when there is nothing to debrief and throws on API errors.
@@ -72,8 +72,10 @@ ${transcript}`;
         body: JSON.stringify({
             model: ANSWER_MODEL,
             stream: false,
+            reasoning_effort: ANSWER_REASONING,
             temperature: 0.7,
-            max_tokens: 1500,
+            // Not streamed: gpt-6-luna fails a reply that reaches the limit instead of cutting it, so leave plenty of room.
+            max_completion_tokens: 4000,
             messages: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: userPrompt },

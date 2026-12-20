@@ -54,7 +54,7 @@ async function fakeFetch(url, init = {}) {
     if (hostname !== 'api.openai.com') throw new Error(`blocked in the e2e test: ${hostname}`);
     const body = typeof init.body === 'string' ? JSON.parse(init.body) : null;
     fake.requests.push({ pathname, body, at: Date.now(), socketOpen: fake.sockets.some(s => s.readyState === FakeSocket.OPEN) });
-    if (pathname.startsWith('/v1/models')) return Response.json({ id: 'gpt-4.1-mini', object: 'model' });
+    if (pathname.startsWith('/v1/models')) return Response.json({ id: 'gpt-6-luna', object: 'model' });
     if (pathname !== '/v1/chat/completions') return Response.json({ error: { message: 'not faked' } }, { status: 404 });
     if (!body.stream) return Response.json({ choices: [{ message: { role: 'assistant', content: fake.answer } }], usage });
     const chunks = [{ choices: [{ delta: { content: fake.answer } }] }, { choices: [], usage }];

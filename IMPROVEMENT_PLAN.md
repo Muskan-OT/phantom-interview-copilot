@@ -199,6 +199,15 @@ From the main screen, the first `+` press also waits for the live-audio connecti
   - **Done when:**
     - Each path (voice, screen, MCQ) uses a model picked on L1 time-to-first-token plus its T1 score.
     - OpenAI's priority processing tier has been tried and either adopted or ruled out with numbers.
+  - **Answer model switched to `gpt-6-luna`** ([openaiModels.js](src/utils/openaiModels.js)), for answers, screen questions and the debrief. `gpt-4.1-mini` shuts down on 2027-01-14 (OpenAI's deprecations page names `gpt-6-luna` as its replacement).
+    - Measured 2026-12-20 with the app's real prompt and a sample CV, streamed, against `gpt-4.1-mini`:
+      - First word: 0.7–0.9 s (one slow 3.5 s), against 1.0–2.2 s. Whole answer: 1.3–1.9 s, against 1.3–5.0 s.
+      - Reasoning `none` was the fastest setting; `low` and `medium` added 30–48 reasoning tokens and were no faster.
+      - Cost per answer about 4–7× lower ($0.10 / $0.01 cached / $0.50 per million tokens).
+      - CV questions: both models used the CV's real facts on 4 of 4 questions and made nothing up on 2 questions the CV does not cover. `gpt-4.1-mini` gave the target role as the candidate's current title; `gpt-6-luna` did not. Judged by eye; T1 is still the real check.
+    - What the model needs: `max_completion_tokens` (it rejects `max_tokens`), and a temperature only with reasoning `none`.
+    - Unlike `gpt-4.1-mini`, it fails a non-streamed reply that reaches the limit instead of cutting it short. The warm-up asked for 1 token and got a 400. It now asks for one word with room for 16 tokens; the calls after it still find the prompt cached (3,135 of 3,138 tokens). The debrief, also not streamed, now has 4,000 tokens. Streamed answers are cut short at the limit as before.
+    - Still to do: the listening models (`gpt-realtime-mini` shuts down on 2027-01-20, `gpt-4o-mini-transcribe` on 2027-02-26) and the Whisper fallback (`whisper-1`, 2027-02-26).
 
 - [ ] **L12. Show the question as it is heard**: S
   - **Why:** The UI shows nothing until the first answer token arrives. The realtime API streams partial transcripts.

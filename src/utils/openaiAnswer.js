@@ -2,7 +2,7 @@
 // cancels it, onConnect fires when the response starts, onText(fullTextSoFar, isFirst) on every token, and it
 // returns { text, model, usage }. Throws with a readable message on an API error.
 const { net } = require('electron');
-const { ANSWER_MODEL } = require('./openaiModels');
+const { ANSWER_MODEL, ANSWER_REASONING } = require('./openaiModels');
 const { openAIErrorFrom, describeOpenAIError } = require('./openaiErrors');
 
 // U3: token counts in the cost meter's terms.
@@ -61,8 +61,9 @@ async function streamOpenAIAnswer({ apiKey, messages, signal, onConnect, onText 
             model: ANSWER_MODEL,
             stream: true,
             stream_options: { include_usage: true }, // final chunk carries token counts, incl. cached prompt tokens
+            reasoning_effort: ANSWER_REASONING,
             temperature: 0.6,
-            max_tokens: 2048,
+            max_completion_tokens: 2048,
             messages,
         }),
     });
