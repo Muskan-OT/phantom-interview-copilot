@@ -1142,14 +1142,14 @@ export class AssistantView extends LitElement {
                     <button
                         class="length-btn ${this._answerLength === 'quick' ? 'active' : ''}"
                         @click=${() => this._setAnswerLength('quick')}
-                        title="Quick: 2-4 bullet points"
+                        title="Quick: 3-4 bullet points"
                     >
                         Q
                     </button>
                     <button
                         class="length-btn ${this._answerLength === 'full' ? 'active' : ''}"
                         @click=${() => this._setAnswerLength('full')}
-                        title="Full: concise, complete answer"
+                        title="Full: a complete spoken answer, a few paragraphs"
                     >
                         F
                     </button>

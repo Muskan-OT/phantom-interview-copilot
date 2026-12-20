@@ -693,6 +693,15 @@ From the main screen, the first `+` press also waits for the live-audio connecti
     - Checked: screenshots of every view before and after, at 300 and 460 px, in the dark and light themes. The e2e suite passes.
     - Found by Linux CI after the padding change: a click on Start Session right after typing a key could be lost. The click takes focus from the key field, which starts the key check. Its "Checking the key..." line pushed the button 22 px down before the click ended, and the click landed above it. The centred start screen had halved the jump. Done: the check shows on the "Get … key" line, so the button no longer moves. [app.spec.js](e2e/app.spec.js) checks that leaving a key field leaves Start Session in place; it fails against the old layout.
 
+- [x] **U7. Short answers in bullets, and answers that start like speech**: S · done
+  - **Why:** The user found two things. Quick mode is meant for "short, in bullets" (its button says "3-4 bullet points"), but answers came back as paragraphs. Its instruction allowed "sentences or bullets", and the rest of the prompt asks for prose, not bullets, with two prose examples. Answers also opened like a definition ("RAG, or retrieval-augmented generation, is a technique that…"), which sounds read from a script.
+  - **Done** ([answers.js](src/utils/answers.js), `buildAnswerSystemPrompt`):
+    - Quick mode now asks for a short spoken lead-in, then 3 to 4 one-line bullets, each with its key term in bold, and gives an example.
+    - A new OPENING rule: start the way a person answers mid-conversation ("Yeah, so…", "Sure, so…", "Honestly, …"), vary it between answers, and never open with a dictionary-style definition. MCQ answers and code still start directly.
+    - The two prose examples open the same way.
+  - **Checked** with the real answer model (gpt-4.1-mini, the app's prompt and a sample CV): 3 questions in quick and full mode, before and after. Quick went from 0 bullets and 77–156 words to 4 bullets and 63–87 words. Every answer now starts with a spoken lead-in, and full mode stays in paragraphs. Seen by eye on 3 questions only; T1 is the real check.
+  - Left as is: the questions were asked one at a time, so all full answers began "Sure, so…". In a session the earlier answers are in the conversation, which is what "vary it" relies on.
+
 ---
 
 ## Suggested order
